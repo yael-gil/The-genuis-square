@@ -35,7 +35,7 @@ NetworkManager::NetworkManager()
     : socketHandle(0),
       role(NetRole::None),
       state(NetState::Disconnected),
-      serverUrl("ws://localhost:8080"),
+      serverUrl("wss://the-genuis-square.onrender.com"),
       localPlayerName("Player1"),
       opponentName("Opponent"),
       opponentFilledCount(0),
