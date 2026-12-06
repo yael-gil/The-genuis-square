@@ -1,0 +1,4 @@
+node_modules/
+genius_square_ui
+genius_profiles.dat
+*.o

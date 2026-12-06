@@ -7,6 +7,10 @@
 #include <sstream>
 #include <algorithm>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
+
 GameUI::GameUI()
     : currentTheme(ThemeMode::LightWood),
       currentLang(Language::Hebrew),
@@ -15,12 +19,18 @@ GameUI::GameUI()
       isProfileModalOpen(true),
       isStartupScreen(true),
       shouldExitGame(false),
+      isMultiplayerModalOpen(false),
+      matchStarted(false),
+      matchOutcome(0),
+      opponentFinalTime(0.0),
       heldPieceId(-1),
       dragOffset{ 0.0f, 0.0f },
       pickupMousePos{ 0.0f, 0.0f },
       isClickHoldMode(false),
+      solvedByAutoSolver(false),
+      solverStatusTimer(0.0f),
       elapsedTime(0.0),
-      timerRunning(true),
+      timerRunning(false),
       winSoundPlayed(false),
       shakeTimer(0.0f),
       blockerAnimTimer(0.35f),
@@ -73,6 +83,7 @@ Vector2 GameUI::getTrayPieceBasePos(int id) const {
 void GameUI::updateControlRects() {
     float panelX = getSidePanelX();
     float boardX = getBoardOffsetX();
+    float boardRight = boardX + Board::SIZE * CELL_SIZE + 16.0f;
 
     // Top-row utility buttons aligned symmetrically over the side panel (total width = 445px)
     langButton    = { panelX,          26.0f, 64.0f,  36.0f };
@@ -81,17 +92,23 @@ void GameUI::updateControlRects() {
     newRollButton = { panelX + 266.0f, 26.0f, 105.0f, 36.0f };
     quitButton    = { panelX + 377.0f, 26.0f, 68.0f,  36.0f };
 
-    // Player profile selector pill positioned neatly opposite the title above the board
+    // Clean, non-overlapping top bar above the board: Profile | Difficulty | Online
     if (currentLang == Language::Hebrew) {
-        profileButton = { boardX - 16.0f, 22.0f, 175.0f, 34.0f };
+        profileButton    = { boardX - 16.0f,  18.0f, 122.0f, 32.0f };
+        difficultyButton = { boardX + 112.0f, 18.0f, 136.0f, 32.0f };
+        onlineButton     = { boardX + 254.0f, 18.0f, 92.0f,  32.0f };
     } else {
-        profileButton = { boardX + Board::SIZE * CELL_SIZE - 159.0f, 22.0f, 175.0f, 34.0f };
+        onlineButton     = { boardRight - 360.0f, 18.0f, 92.0f,  32.0f };
+        difficultyButton = { boardRight - 262.0f, 18.0f, 134.0f, 32.0f };
+        profileButton    = { boardRight - 122.0f, 18.0f, 122.0f, 32.0f };
     }
 
-    // Piece manipulation buttons (Rotate, Flip, Undo) aligned symmetrically over the tray
-    rotateButton = { panelX,          124.0f, 152.0f, 36.0f };
-    flipButton   = { panelX + 160.0f, 124.0f, 152.0f, 36.0f };
-    undoButton   = { panelX + 320.0f, 124.0f, 125.0f, 36.0f };
+    // Second-row action & solver buttons aligned symmetrically over the tray (total width = 445px)
+    rotateButton = { panelX,          124.0f, 96.0f, 36.0f };
+    flipButton   = { panelX + 101.0f, 124.0f, 84.0f, 36.0f };
+    undoButton   = { panelX + 190.0f, 124.0f, 80.0f, 36.0f };
+    hintButton   = { panelX + 275.0f, 124.0f, 80.0f, 36.0f };
+    solveButton  = { panelX + 360.0f, 124.0f, 85.0f, 36.0f };
 }
 
 void GameUI::initFont() {
@@ -103,8 +120,9 @@ void GameUI::initFont() {
         codepoints.push_back(cp);
     }
 
-    // Prefer native Linux fonts first for fast loading in WSL without 9P filesystem lag
     const char* fontPaths[] = {
+        "assets/DejaVuSans.ttf",
+        "DejaVuSans.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
         "/mnt/c/Windows/Fonts/segoeui.ttf",
@@ -152,7 +170,7 @@ std::string GameUI::prepareVisualText(const std::string& logicalUtf8) {
     auto isLtrRun = [](const std::string& g) {
         if (g.size() != 1) return false;
         unsigned char ch = static_cast<unsigned char>(g[0]);
-        return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == ':' || ch == '/';
+        return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == ':' || ch == '/' || ch == '.';
     };
 
     std::reverse(glyphs.begin(), glyphs.end());
@@ -254,15 +272,15 @@ void GameUI::drawButtonCentered(Rectangle rect, const std::string& label, float 
 
 void GameUI::initColors() {
     pieceColors[0] = { 180, 165, 145, 255 };
-    pieceColors[1] = { 37, 99, 235, 255 };    // 1: I1 - Royal Blue
-    pieceColors[2] = { 133, 77, 14, 255 };    // 2: I2 - Rich Chestnut Brown
-    pieceColors[3] = { 234, 88, 12, 255 };    // 3: I3 - Tangerine Orange
-    pieceColors[4] = { 126, 34, 206, 255 };   // 4: L3 - Deep Violet Purple
-    pieceColors[5] = { 219, 39, 119, 255 };   // 5: I4 - Vivid Magenta Pink
-    pieceColors[6] = { 22, 163, 74, 255 };    // 6: O4 - Emerald Green
-    pieceColors[7] = { 234, 179, 8, 255 };    // 7: T4 - Golden Yellow
-    pieceColors[8] = { 6, 182, 212, 255 };    // 8: L4 - Bright Cyan Turquoise
-    pieceColors[9] = { 220, 38, 38, 255 };    // 9: Z4 - Crimson Red
+    pieceColors[1] = { 37, 99, 235, 255 };
+    pieceColors[2] = { 133, 77, 14, 255 };
+    pieceColors[3] = { 234, 88, 12, 255 };
+    pieceColors[4] = { 126, 34, 206, 255 };
+    pieceColors[5] = { 219, 39, 119, 255 };
+    pieceColors[6] = { 22, 163, 74, 255 };
+    pieceColors[7] = { 234, 179, 8, 255 };
+    pieceColors[8] = { 6, 182, 212, 255 };
+    pieceColors[9] = { 220, 38, 38, 255 };
 }
 
 Sound GameUI::createToneSound(float startFreq, float endFreq, float durationSec, float volume) {
@@ -298,19 +316,8 @@ void GameUI::initSounds() {
     sfxWin = createToneSound(440.0f, 880.0f, 0.45f, 0.30f);
 }
 
-// --- Profiles & Leaderboard Persistence ---
+// --- Profiles & Persistent Storage (Browser localStorage + Desktop file) ---
 
-void GameUI::sortProfilesForLeaderboard() {
-    std::sort(profiles.begin(), profiles.end(), [](const UserProfile& a, const UserProfile& b) {
-        bool aHasBest = (a.bestTimeSec >= 0.0);
-        bool bHasBest = (b.bestTimeSec >= 0.0);
-        if (aHasBest != bHasBest) return aHasBest;
-        if (aHasBest && std::abs(a.bestTimeSec - b.bestTimeSec) > 0.01) {
-            return a.bestTimeSec < b.bestTimeSec;
-        }
-        return a.wins > b.wins;
-    });
-}
 
 int GameUI::getActiveProfileIndex() const {
     for (int i = 0; i < static_cast<int>(profiles.size()); ++i) {
@@ -319,44 +326,117 @@ int GameUI::getActiveProfileIndex() const {
     return 0;
 }
 
+void GameUI::sortProfilesForLeaderboard(Difficulty diff) {
+    int d = static_cast<int>(diff);
+    std::sort(profiles.begin(), profiles.end(), [d](const UserProfile& a, const UserProfile& b) {
+        bool aHasBest = (a.bestTimeSec[d] >= 0.0);
+        bool bHasBest = (b.bestTimeSec[d] >= 0.0);
+        if (aHasBest != bHasBest) return aHasBest;
+        if (aHasBest && std::abs(a.bestTimeSec[d] - b.bestTimeSec[d]) > 0.01) {
+            return a.bestTimeSec[d] < b.bestTimeSec[d];
+        }
+        return a.wins[d] > b.wins[d];
+    });
+}
+
 void GameUI::loadProfiles() {
     profiles.clear();
+    std::string rawData;
+
+#ifdef __EMSCRIPTEN__
+    char* savedStr = (char*)EM_ASM_PTR({
+        try {
+            var data = window.localStorage.getItem('genius_square_profiles_v2');
+            if (!data) return 0;
+            var len = lengthBytesUTF8(data) + 1;
+            var ptr = _malloc(len);
+            stringToUTF8(data, ptr, len);
+            return ptr;
+        } catch (e) {
+            return 0;
+        }
+    });
+    if (savedStr != nullptr) {
+        rawData = savedStr;
+        free(savedStr);
+    }
+#else
     std::ifstream inFile("genius_profiles.dat");
     if (inFile.is_open()) {
+        std::stringstream buffer;
+        buffer << inFile.rdbuf();
+        rawData = buffer.str();
+    }
+#endif
+
+    if (!rawData.empty()) {
+        std::istringstream stream(rawData);
         std::string line;
-        if (std::getline(inFile, line) && !line.empty()) {
+        if (std::getline(stream, line) && !line.empty()) {
             activeProfileName = line;
         }
-        while (std::getline(inFile, line)) {
+        while (std::getline(stream, line)) {
             if (line.empty()) continue;
             std::istringstream iss(line);
             UserProfile p;
-            if (iss >> p.name >> p.wins >> p.bestTimeSec) {
+            if (iss >> p.name) {
+                for (int d = 0; d < 5; ++d) {
+                    if (!(iss >> p.wins[d] >> p.bestTimeSec[d])) {
+                        p.wins[d] = 0;
+                        p.bestTimeSec[d] = -1.0;
+                    }
+                }
                 profiles.push_back(p);
             }
         }
     }
 
     if (profiles.empty()) {
-        profiles.push_back({ "Player1", 0, -1.0 });
+        UserProfile def;
+        def.name = "Player1";
+        profiles.push_back(def);
         activeProfileName = "Player1";
         saveProfiles();
     } else {
-        sortProfilesForLeaderboard();
-        if (getActiveProfileIndex() == 0 && profiles[0].name != activeProfileName) {
+        sortProfilesForLeaderboard(Difficulty::Beginner);
+        bool foundActive = false;
+        for (const auto& p : profiles) {
+            if (p.name == activeProfileName) {
+                foundActive = true;
+                break;
+            }
+        }
+        if (!foundActive) {
             activeProfileName = profiles[0].name;
         }
     }
 }
 
 void GameUI::saveProfiles() const {
+    std::ostringstream oss;
+    oss << activeProfileName << "\n";
+    for (const auto& p : profiles) {
+        oss << p.name;
+        for (int d = 0; d < 5; ++d) {
+            oss << " " << p.wins[d] << " " << p.bestTimeSec[d];
+        }
+        oss << "\n";
+    }
+    std::string serialized = oss.str();
+
+#ifdef __EMSCRIPTEN__
+    EM_ASM({
+        try {
+            var str = UTF8ToString($0);
+            window.localStorage.setItem('genius_square_profiles_v2', str);
+        } catch (e) {}
+    }, serialized.c_str());
+#else
     std::ofstream outFile("genius_profiles.dat");
     if (outFile.is_open()) {
-        outFile << activeProfileName << "\n";
-        for (const auto& p : profiles) {
-            outFile << p.name << " " << p.wins << " " << p.bestTimeSec << "\n";
-        }
+        outFile << serialized;
     }
+#endif
 }
 
 void GameUI::switchProfile(int index, Board& board) {
@@ -364,10 +444,16 @@ void GameUI::switchProfile(int index, Board& board) {
     activeProfileName = profiles[index].name;
     saveProfiles();
 
+    if (netManager.isConnected()) {
+        netManager.sendPlayerInfo();
+    }
+
     board.rollDiceAndPlaceBlockers();
     undoStack.clear();
     heldPieceId = -1;
     isClickHoldMode = false;
+    solvedByAutoSolver = false;
+    solverStatusTimer = 0.0f;
     elapsedTime = 0.0;
     timerRunning = true;
     winSoundPlayed = false;
@@ -384,6 +470,17 @@ void GameUI::createOrSelectProfile(const std::string& rawName, Board& board) {
     }
     if (cleanName.empty()) return;
 
+    // Remove auto-generated default "Player1" if it has 0 wins across all levels
+    if (profiles.size() == 1 && profiles[0].name == "Player1" && cleanName != "Player1") {
+        bool hasAnyWin = false;
+        for (int w : profiles[0].wins) {
+            if (w > 0) hasAnyWin = true;
+        }
+        if (!hasAnyWin) {
+            profiles.clear();
+        }
+    }
+
     for (int i = 0; i < static_cast<int>(profiles.size()); ++i) {
         if (profiles[i].name == cleanName) {
             switchProfile(i, board);
@@ -391,8 +488,10 @@ void GameUI::createOrSelectProfile(const std::string& rawName, Board& board) {
         }
     }
 
-    profiles.push_back({ cleanName, 0, -1.0 });
-    sortProfilesForLeaderboard();
+    UserProfile newProf;
+    newProf.name = cleanName;
+    profiles.push_back(newProf);
+    sortProfilesForLeaderboard(board.getDifficulty());
     switchProfile(getActiveProfileIndex(), board);
 }
 
@@ -463,7 +562,127 @@ void GameUI::performUndo(Board& board) {
 
     heldPieceId = -1;
     isClickHoldMode = false;
+    solvedByAutoSolver = false;
+    if (netManager.isConnected()) {
+        netManager.sendBoardUpdate(board);
+    }
     PlaySound(sfxRotate);
+}
+
+// --- Bitboard Solver Actions ---
+
+bool GameUI::applySolvedPieceToBoard(Board& board, const SolvedPiecePlacement& placement) {
+    if (placement.boardCells.empty()) return false;
+
+    int minR = Board::SIZE, minC = Board::SIZE;
+    for (const auto& cell : placement.boardCells) {
+        minR = std::min(minR, cell.r);
+        minC = std::min(minC, cell.c);
+    }
+
+    std::vector<Point> targetRelCells;
+    targetRelCells.reserve(placement.boardCells.size());
+    for (const auto& cell : placement.boardCells) {
+        targetRelCells.push_back({ cell.r - minR, cell.c - minC });
+    }
+    std::sort(targetRelCells.begin(), targetRelCells.end());
+
+    Piece& piece = board.getPiece(placement.pieceId);
+    bool matched = false;
+    for (int flipPass = 0; flipPass < 2 && !matched; ++flipPass) {
+        for (int rot = 0; rot < 4; ++rot) {
+            std::vector<Point> curCells = piece.getCells();
+            std::sort(curCells.begin(), curCells.end());
+            if (curCells == targetRelCells) {
+                matched = true;
+                break;
+            }
+            piece.rotate90();
+        }
+        if (!matched) piece.flip();
+    }
+
+    if (!matched) return false;
+    return board.placePiece(placement.pieceId, minR, minC);
+}
+
+void GameUI::triggerHint(Board& board) {
+    if (board.isSolved()) return;
+
+    heldPieceId = -1;
+    isClickHoldMode = false;
+
+    SolveResult res = solver.solve(board);
+    bool isHeb = (currentLang == Language::Hebrew);
+
+    if (!res.solved || res.placements.empty()) {
+        shakeTimer = 0.18f;
+        PlaySound(sfxInvalid);
+        solverStatusMsg = isHeb
+            ? "אין המשך חוקי ממצב זה — נסי לבטל מהלך [Z]"
+            : "No valid solution from current state — try Undo [Z]";
+        solverStatusTimer = 3.5f;
+        return;
+    }
+
+    pushUndoSnapshot(board);
+    const SolvedPiecePlacement& nextHint = res.placements.front();
+    if (applySolvedPieceToBoard(board, nextHint)) {
+        lastPlacedPieceId = nextHint.pieceId;
+        placeFlashTimer = 0.35f;
+        PlaySound(sfxPlace);
+
+        char buf[96];
+        if (isHeb) {
+            std::snprintf(buf, sizeof(buf), "רמז הונח (חלק #%d | חושב ב-%.3f ms)", nextHint.pieceId, res.elapsedMs);
+        } else {
+            std::snprintf(buf, sizeof(buf), "Hint placed (Piece #%d | solved in %.3f ms)", nextHint.pieceId, res.elapsedMs);
+        }
+        solverStatusMsg = buf;
+        solverStatusTimer = 3.5f;
+    } else {
+        undoStack.pop_back();
+        PlaySound(sfxInvalid);
+    }
+}
+
+void GameUI::triggerAutoSolve(Board& board) {
+    if (board.isSolved()) return;
+
+    heldPieceId = -1;
+    isClickHoldMode = false;
+
+    SolveResult res = solver.solve(board);
+    bool isHeb = (currentLang == Language::Hebrew);
+
+    if (!res.solved) {
+        shakeTimer = 0.18f;
+        PlaySound(sfxInvalid);
+        solverStatusMsg = isHeb
+            ? "לא קיים פתרון ממצב הלוח הנוכחי — לחצי איפוס [C]"
+            : "Current placements block all solutions — press Reset [C]";
+        solverStatusTimer = 3.5f;
+        return;
+    }
+
+    pushUndoSnapshot(board);
+    for (const auto& placement : res.placements) {
+        applySolvedPieceToBoard(board, placement);
+    }
+
+    solvedByAutoSolver = true;
+    timerRunning = false;
+    winSoundPlayed = true;
+    PlaySound(sfxWin);
+
+    char buf[96];
+    if (isHeb) {
+        std::snprintf(buf, sizeof(buf), "הלוח נפתר אוטומטית תוך %.3f ms (Bitboard Solver)", res.elapsedMs);
+    } else {
+        std::snprintf(buf, sizeof(buf), "Auto-solved in %.3f ms (Bitboard Solver)", res.elapsedMs);
+    }
+    solverStatusMsg = buf;
+    solverStatusTimer = 6.0f;
 }
 
 // --- Coordinate Scaling ---
@@ -532,8 +751,13 @@ void GameUI::resetCurrentBoardPieces(Board& board) {
     }
     heldPieceId = -1;
     isClickHoldMode = false;
+    solvedByAutoSolver = false;
+    solverStatusTimer = 0.0f;
     winSoundPlayed = false;
     confetti.clear();
+    if (netManager.isConnected()) {
+        netManager.sendBoardUpdate(board);
+    }
     PlaySound(sfxInvalid);
 }
 
@@ -572,24 +796,330 @@ void GameUI::attemptPlaceHeldPiece(Board& board, Vector2 virtualMouse) {
     Point target = screenToBoardCell(topLeft);
 
     pushUndoSnapshot(board);
-    if (board.placePiece(heldPieceId, target.r, target.c)) {
+    PlacementError err = board.checkPlacementError(heldPieceId, target.r, target.c);
+
+    if (err == PlacementError::None && board.placePiece(heldPieceId, target.r, target.c)) {
         PlaySound(sfxPlace);
         lastPlacedPieceId = heldPieceId;
         placeFlashTimer = 0.28f;
         heldPieceId = -1;
         isClickHoldMode = false;
+        if (netManager.isConnected()) {
+            netManager.sendBoardUpdate(board);
+        }
     } else {
         undoStack.pop_back();
         bool outsideBoard = (target.r < -1 || target.r > Board::SIZE || target.c < -1 || target.c > Board::SIZE);
         if (!outsideBoard) {
             shakeTimer = 0.18f;
+            bool isHeb = (currentLang == Language::Hebrew);
+            if (err == PlacementError::AdjacencyRuleViolated) {
+                solverStatusMsg = isHeb
+                    ? "אסור! בשלב זה חלקים מיוחדים אינם יכולים לגעת זה בזה בצלע"
+                    : "Invalid! Special pieces cannot touch orthogonally in this level";
+            } else if (err == PlacementError::CellOccupied) {
+                solverStatusMsg = isHeb
+                    ? "אסור! המשבצת כבר תפוסה על ידי חסם או חלק אחר"
+                    : "Invalid! Cell is already occupied by a blocker or piece";
+            } else if (err == PlacementError::OutOfBounds) {
+                solverStatusMsg = isHeb
+                    ? "אסור! החלק חורג מגבולות הלוח"
+                    : "Invalid! Piece goes outside board boundaries";
+            }
+            solverStatusTimer = 3.2f;
         }
         PlaySound(sfxInvalid);
         heldPieceId = -1;
         isClickHoldMode = false;
+        if (netManager.isConnected()) {
+            netManager.sendBoardUpdate(board);
+        }
     }
 }
 
+// --- Multiplayer Room Synchronization (Host clicks "Start Game" to begin simultaneously) ---
+
+void GameUI::startMultiplayerMatchAsHost(Board& board) {
+    if (!netManager.isConnected() || netManager.getRole() != NetRole::Host) return;
+
+    board.rollDiceAndPlaceBlockers();
+    undoStack.clear();
+    heldPieceId = -1;
+    isClickHoldMode = false;
+    solvedByAutoSolver = false;
+    solverStatusTimer = 0.0f;
+    elapsedTime = 0.0;
+    timerRunning = true;
+    winSoundPlayed = false;
+    blockerAnimTimer = 0.35f;
+    confetti.clear();
+
+    matchStarted = true;
+    matchOutcome = 0;
+    isMultiplayerModalOpen = false;
+
+    netManager.resetMatchFlags();
+    netManager.sendStartMatch(board);
+    netManager.sendBoardUpdate(board);
+    PlaySound(sfxPlace);
+}
+
+void GameUI::syncMultiplayerState(Board& board) {
+    if (!netManager.isConnected()) return;
+
+    // 1. Check if Host started a new match (received blocker coordinates)
+    std::vector<Point> incomingBlockers;
+    if (netManager.consumeMatchStart(incomingBlockers)) {
+        board.setBlockers(incomingBlockers);
+        undoStack.clear();
+        heldPieceId = -1;
+        isClickHoldMode = false;
+        solvedByAutoSolver = false;
+        solverStatusTimer = 0.0f;
+        elapsedTime = 0.0;
+        timerRunning = true;
+        winSoundPlayed = false;
+        blockerAnimTimer = 0.35f;
+        confetti.clear();
+
+        matchStarted = true;
+        matchOutcome = 0;
+        isMultiplayerModalOpen = false;
+
+        netManager.sendBoardUpdate(board);
+        PlaySound(sfxPlace);
+    }
+
+    // 2. Check if opponent finished the board first
+    double oppWinTime = 0.0;
+    if (matchStarted && matchOutcome == 0 && netManager.hasOpponentWon(oppWinTime)) {
+        opponentFinalTime = oppWinTime;
+        matchOutcome = 2; // Opponent won first
+        timerRunning = false;
+        PlaySound(sfxInvalid);
+    }
+}
+
+void GameUI::updateMultiplayerModal(Board& board, Vector2 virtualMouse) {
+    Rectangle modalBox = { 330.0f, 120.0f, 480.0f, 425.0f };
+    Rectangle closeBtn = { modalBox.x + modalBox.width - 44.0f, modalBox.y + 14.0f, 32.0f, 32.0f };
+    Rectangle createBtn = { modalBox.x + 30.0f, modalBox.y + 92.0f, modalBox.width - 60.0f, 44.0f };
+    Rectangle startGameBtn = { modalBox.x + 30.0f, modalBox.y + 195.0f, modalBox.width - 60.0f, 48.0f };
+    Rectangle codeInputBox = { modalBox.x + 30.0f, modalBox.y + 215.0f, 250.0f, 44.0f };
+    Rectangle joinBtn = { modalBox.x + 292.0f, modalBox.y + 215.0f, 158.0f, 44.0f };
+    Rectangle leaveRoomBtn = { modalBox.x + 30.0f, modalBox.y + modalBox.height - 56.0f, modalBox.width - 60.0f, 40.0f };
+
+    bool isInRoom = (netManager.getState() != NetState::Disconnected);
+    bool hostReadyToStart = (netManager.isConnected() && netManager.getRole() == NetRole::Host);
+
+    bool overClickable = CheckCollisionPointRec(virtualMouse, closeBtn) ||
+                         (!isInRoom && (CheckCollisionPointRec(virtualMouse, createBtn) ||
+                                        (joinCodeInput.size() == 4 && CheckCollisionPointRec(virtualMouse, joinBtn)))) ||
+                         (hostReadyToStart && CheckCollisionPointRec(virtualMouse, startGameBtn)) ||
+                         (isInRoom && CheckCollisionPointRec(virtualMouse, leaveRoomBtn));
+
+    if (!isInRoom && CheckCollisionPointRec(virtualMouse, codeInputBox)) {
+        SetMouseCursor(MOUSE_CURSOR_IBEAM);
+    } else if (overClickable) {
+        SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+    } else {
+        SetMouseCursor(MOUSE_CURSOR_DEFAULT);
+    }
+
+    if (IsKeyPressed(KEY_ESCAPE)) {
+        isMultiplayerModalOpen = false;
+        PlaySound(sfxInvalid);
+        return;
+    }
+
+    // Only allow typing a room code when not already inside a room
+    if (!isInRoom) {
+        int ch = GetCharPressed();
+        while (ch > 0) {
+            if (joinCodeInput.size() < 4) {
+                if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) {
+                    char upper = (ch >= 'a' && ch <= 'z') ? static_cast<char>(ch - 'a' + 'A') : static_cast<char>(ch);
+                    joinCodeInput.push_back(upper);
+                }
+            }
+            ch = GetCharPressed();
+        }
+
+        if (IsKeyPressed(KEY_BACKSPACE) && !joinCodeInput.empty()) {
+            joinCodeInput.pop_back();
+        }
+
+        if ((IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) && joinCodeInput.size() == 4) {
+            matchStarted = false;
+            matchOutcome = 0;
+            timerRunning = false;
+            netManager.joinRoom(joinCodeInput, activeProfileName);
+            PlaySound(sfxRotate);
+            return;
+        }
+    }
+
+    if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
+        if (CheckCollisionPointRec(virtualMouse, closeBtn) || !CheckCollisionPointRec(virtualMouse, modalBox)) {
+            isMultiplayerModalOpen = false;
+            return;
+        }
+
+        // Leave Room button (available whenever inside a room, before or during a match)
+        if (isInRoom && CheckCollisionPointRec(virtualMouse, leaveRoomBtn)) {
+            netManager.disconnect();
+            joinCodeInput.clear();
+            matchStarted = false;
+            matchOutcome = 0;
+            timerRunning = true;
+            PlaySound(sfxInvalid);
+            return;
+        }
+
+        if (!isInRoom) {
+            if (CheckCollisionPointRec(virtualMouse, createBtn)) {
+                matchStarted = false;
+                matchOutcome = 0;
+                timerRunning = false;
+                joinCodeInput.clear();
+                netManager.createRoom(activeProfileName);
+                PlaySound(sfxRotate);
+                return;
+            }
+
+            if (CheckCollisionPointRec(virtualMouse, joinBtn) && joinCodeInput.size() == 4) {
+                matchStarted = false;
+                matchOutcome = 0;
+                timerRunning = false;
+                netManager.joinRoom(joinCodeInput, activeProfileName);
+                PlaySound(sfxRotate);
+                return;
+            }
+        } else if (hostReadyToStart && CheckCollisionPointRec(virtualMouse, startGameBtn)) {
+            startMultiplayerMatchAsHost(board);
+            return;
+        }
+    }
+}
+
+void GameUI::drawMultiplayerModal(Vector2 virtualMouse) const {
+    bool isWood = (currentTheme == ThemeMode::LightWood);
+    bool isHeb = (currentLang == Language::Hebrew);
+    bool isInRoom = (netManager.getState() != NetState::Disconnected);
+
+    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Fade(BLACK, 0.62f));
+
+    Rectangle modalBox = { 330.0f, 120.0f, 480.0f, 425.0f };
+    Color panelBg = isWood ? Color{ 246, 241, 231, 255 } : Color{ 30, 41, 59, 255 };
+    Color textCol = isWood ? Color{ 62, 39, 35, 255 } : Color{ 248, 250, 252, 255 };
+    Color subCol = isWood ? Color{ 121, 85, 72, 255 } : Color{ 148, 163, 184, 255 };
+
+    DrawRectangleRounded({ modalBox.x + 6, modalBox.y + 8, modalBox.width, modalBox.height }, 0.06f, 4, Fade(BLACK, 0.45f));
+    DrawRectangleRounded(modalBox, 0.06f, 4, panelBg);
+    DrawRectangleRoundedLinesEx(modalBox, 0.06f, 4, 2.0f, isWood ? Color{ 166, 134, 98, 255 } : Color{ 71, 85, 105, 255 });
+
+    drawTextSmooth(isHeb ? "תחרות אונליין ראש-בראש (Multiplayer)" : "LIVE ONLINE MULTIPLAYER",
+                   modalBox.x + 28.0f, modalBox.y + 20.0f, 20, textCol);
+
+    Rectangle closeBtn = { modalBox.x + modalBox.width - 44.0f, modalBox.y + 14.0f, 32.0f, 32.0f };
+    drawButtonCentered(closeBtn, "X", 16.0f, Color{ 220, 38, 38, 255 }, WHITE);
+
+    if (!isInRoom) {
+        // --- Lobby View: Choose either Create Room (Host) OR Join Room (Client) ---
+        drawTextSmooth(isHeb ? "צרי חדר חדש וקבלי קוד בן 4 תווים, או הצטרפי לחדר קיים:" : "Create a 4-char room code or join an existing room:",
+                       modalBox.x + 28.0f, modalBox.y + 52.0f, 13.5f, subCol);
+
+        Rectangle createBtn = { modalBox.x + 30.0f, modalBox.y + 92.0f, modalBox.width - 60.0f, 44.0f };
+        bool createHover = CheckCollisionPointRec(virtualMouse, createBtn);
+        drawButtonCentered(createBtn,
+                           isHeb ? "+ צור חדר חדש (מארח)" : "+ Create New Room (Host)",
+                           16.0f,
+                           createHover ? Color{ 13, 148, 136, 255 } : Color{ 15, 118, 110, 255 },
+                           WHITE);
+
+        drawTextSmooth(isHeb ? "או הקלידי קוד חדר בן 4 תווים להצטרפות:" : "Or enter 4-character room code to join:",
+                       modalBox.x + 30.0f, modalBox.y + 186.0f, 14.5f, subCol);
+
+        Rectangle codeInputBox = { modalBox.x + 30.0f, modalBox.y + 215.0f, 250.0f, 44.0f };
+        DrawRectangleRounded(codeInputBox, 0.22f, 4, isWood ? WHITE : Color{ 15, 23, 42, 255 });
+        DrawRectangleRoundedLinesEx(codeInputBox, 0.22f, 4, 2.0f, isWood ? Color{ 37, 99, 235, 255 } : Color{ 56, 189, 248, 255 });
+
+        bool showCaret = (static_cast<int>(GetTime() * 2.0) % 2 == 0);
+        std::string displayCode = joinCodeInput.empty()
+            ? (showCaret ? "|" : "ABCD")
+            : (joinCodeInput + (showCaret && joinCodeInput.size() < 4 ? "|" : ""));
+        drawTextSmooth(displayCode, codeInputBox.x + 16.0f, codeInputBox.y + 12.0f, 18.0f,
+                       joinCodeInput.empty() ? subCol : textCol);
+
+        Rectangle joinBtn = { modalBox.x + 292.0f, modalBox.y + 215.0f, 158.0f, 44.0f };
+        bool canJoin = (joinCodeInput.size() == 4);
+        drawButtonCentered(joinBtn,
+                           isHeb ? "הצטרף לחדר" : "Join Room",
+                           15.5f,
+                           canJoin ? Color{ 37, 99, 235, 255 } : (isWood ? Color{ 185, 170, 150, 255 } : Color{ 51, 65, 85, 255 }),
+                           WHITE);
+
+        if (!netManager.getLastError().empty()) {
+            drawTextSmooth(netManager.getLastError(), modalBox.x + 30.0f, modalBox.y + 280.0f, 14.5f, Color{ 220, 38, 38, 255 });
+        }
+    } else {
+        // --- Active Room View: Locked to either Host or Client role ---
+        bool isHost = (netManager.getRole() == NetRole::Host);
+        std::string roleHeader = isHeb
+            ? (isHost ? "את המארחת (Host) של החדר" : "הצטרפת לחדר כאורחת (Guest)")
+            : (isHost ? "You are the Room Host" : "You joined as Guest");
+        drawTextSmooth(roleHeader, modalBox.x + 28.0f, modalBox.y + 54.0f, 15.0f, subCol);
+
+        // Highlighted Room Code Card
+        Rectangle codeCard = { modalBox.x + 30.0f, modalBox.y + 92.0f, modalBox.width - 60.0f, 76.0f };
+        DrawRectangleRounded(codeCard, 0.2f, 4, isWood ? Color{ 232, 221, 203, 255 } : Color{ 15, 23, 42, 255 });
+        DrawRectangleRoundedLinesEx(codeCard, 0.2f, 4, 1.8f, isWood ? Color{ 184, 156, 122, 255 } : Color{ 56, 189, 248, 255 });
+
+        std::string codeDisplay = netManager.getRoomCode().empty() ? "..." : netManager.getRoomCode();
+        std::string codeTitle = isHeb ? ("קוד חדר: " + codeDisplay) : ("Room Code: " + codeDisplay);
+        drawTextSmooth(codeTitle, codeCard.x + 24.0f, codeCard.y + 24.0f, 24.0f, textCol);
+
+        if (netManager.getState() == NetState::Connecting) {
+            drawTextSmooth(isHeb ? "מתחבר לשרת..." : "Connecting to server...",
+                           modalBox.x + 30.0f, modalBox.y + 195.0f, 16.0f, subCol);
+        } else if (netManager.getState() == NetState::WaitingForOpponent) {
+            drawTextSmooth(isHeb ? "ממתין ליריב שיצטרף עם הקוד שלמעלה..." : "Waiting for opponent to join with the code above...",
+                           modalBox.x + 30.0f, modalBox.y + 195.0f, 15.5f,
+                           isWood ? Color{ 180, 83, 9, 255 } : Color{ 250, 204, 21, 255 });
+        } else if (netManager.isConnected()) {
+            if (isHost) {
+                Rectangle startGameBtn = { modalBox.x + 30.0f, modalBox.y + 195.0f, modalBox.width - 60.0f, 48.0f };
+                bool startHover = CheckCollisionPointRec(virtualMouse, startGameBtn);
+                drawButtonCentered(startGameBtn,
+                                   isHeb ? "התחל משחק (Start Game)" : "Start Game",
+                                   17.5f,
+                                   startHover ? Color{ 22, 163, 74, 255 } : Color{ 21, 128, 61, 255 },
+                                   WHITE);
+
+                std::string readySub = isHeb
+                    ? ("היריב (" + netManager.getOpponentName() + ") מוכן בחדר!")
+                    : ("Opponent (" + netManager.getOpponentName() + ") is ready!");
+                drawTextSmooth(readySub, modalBox.x + 30.0f, modalBox.y + 258.0f, 15.0f,
+                               isWood ? Color{ 21, 128, 61, 255 } : Color{ 52, 211, 153, 255 });
+            } else {
+                std::string waitMsg = matchStarted
+                    ? (isHeb ? "המשחק פעיל! סגרי חלון זה (X) כדי להמשיך לשחק." : "Match in progress! Close (X) to play.")
+                    : (isHeb ? "מחובר! ממתין למארח שילחץ 'התחל משחק'..." : "Connected! Waiting for Host to press Start Game...");
+                drawTextSmooth(waitMsg, modalBox.x + 30.0f, modalBox.y + 205.0f, 15.5f,
+                               isWood ? Color{ 21, 128, 61, 255 } : Color{ 52, 211, 153, 255 });
+            }
+        }
+
+        // Leave Room button (always visible when inside a room)
+        Rectangle leaveRoomBtn = { modalBox.x + 30.0f, modalBox.y + modalBox.height - 56.0f, modalBox.width - 60.0f, 40.0f };
+        bool leaveHover = CheckCollisionPointRec(virtualMouse, leaveRoomBtn);
+        drawButtonCentered(leaveRoomBtn,
+                           isHeb ? "צא מהחדר (Leave Room)" : "Leave Room",
+                           15.5f,
+                           leaveHover ? Color{ 220, 38, 38, 255 } : Color{ 185, 28, 28, 255 },
+                           WHITE);
+    }
+}
 void GameUI::updateProfileModal(Board& board, Vector2 virtualMouse) {
     Rectangle modalBox = { 320.0f, 110.0f, 500.0f, 445.0f };
     Rectangle modalLangBtn = { modalBox.x + modalBox.width - 122.0f, modalBox.y + 14.0f, 68.0f, 32.0f };
@@ -597,7 +1127,9 @@ void GameUI::updateProfileModal(Board& board, Vector2 virtualMouse) {
     Rectangle inputBox = { modalBox.x + 25.0f, modalBox.y + modalBox.height - 62.0f, 310.0f, 38.0f };
     Rectangle addBtn = { modalBox.x + 345.0f, modalBox.y + modalBox.height - 62.0f, 130.0f, 38.0f };
 
-    bool overClickable = CheckCollisionPointRec(virtualMouse, closeBtn) ||
+bool onlyDefaultAutoPlayer = (profiles.size() == 1 && profiles[0].name == "Player1" &&
+                                  profiles[0].wins == std::array<int, 5>{ 0, 0, 0, 0, 0 });
+    bool overClickable = (!onlyDefaultAutoPlayer && CheckCollisionPointRec(virtualMouse, closeBtn)) ||
                          CheckCollisionPointRec(virtualMouse, modalLangBtn) ||
                          CheckCollisionPointRec(virtualMouse, addBtn);
     int maxVisible = std::min(5, static_cast<int>(profiles.size()));
@@ -614,7 +1146,7 @@ void GameUI::updateProfileModal(Board& board, Vector2 virtualMouse) {
         SetMouseCursor(MOUSE_CURSOR_DEFAULT);
     }
 
-    if (IsKeyPressed(KEY_ESCAPE)) {
+    if (IsKeyPressed(KEY_ESCAPE) && !onlyDefaultAutoPlayer) {
         isProfileModalOpen = false;
         isStartupScreen = false;
         newProfileInput.clear();
@@ -695,7 +1227,7 @@ void GameUI::updateProfileModal(Board& board, Vector2 virtualMouse) {
         }
 
         if ((!isStartupScreen && !CheckCollisionPointRec(virtualMouse, modalBox)) ||
-            CheckCollisionPointRec(virtualMouse, closeBtn)) {
+            (!onlyDefaultAutoPlayer && CheckCollisionPointRec(virtualMouse, closeBtn))) {
             if (isStartupScreen) {
                 switchProfile(getActiveProfileIndex(), board);
             }
@@ -741,9 +1273,18 @@ void GameUI::update(Board& board) {
         return;
     }
 
+    if (isMultiplayerModalOpen) {
+        updateMultiplayerModal(board, virtualMouse);
+        syncMultiplayerState(board);
+        return;
+    }
+
+    syncMultiplayerState(board);
+
     if (shakeTimer > 0.0f) shakeTimer = std::max(0.0f, shakeTimer - dt);
     if (blockerAnimTimer > 0.0f) blockerAnimTimer = std::max(0.0f, blockerAnimTimer - dt);
     if (placeFlashTimer > 0.0f) placeFlashTimer = std::max(0.0f, placeFlashTimer - dt);
+    if (solverStatusTimer > 0.0f) solverStatusTimer = std::max(0.0f, solverStatusTimer - dt);
 
     int filledCells = 0;
     for (int r = 0; r < Board::SIZE; ++r) {
@@ -756,17 +1297,23 @@ void GameUI::update(Board& board) {
 
     if (board.isSolved()) {
         timerRunning = false;
-        if (!winSoundPlayed) {
+        if (!winSoundPlayed && !solvedByAutoSolver) {
             PlaySound(sfxWin);
             spawnConfetti();
             winSoundPlayed = true;
 
-            int idx = getActiveProfileIndex();
-            profiles[idx].wins++;
-            if (profiles[idx].bestTimeSec < 0.0 || elapsedTime < profiles[idx].bestTimeSec) {
-                profiles[idx].bestTimeSec = elapsedTime;
+            if (netManager.isConnected() && matchStarted && matchOutcome == 0) {
+                matchOutcome = 1;
+                netManager.sendMatchWon(elapsedTime);
             }
-            sortProfilesForLeaderboard();
+
+            int idx = getActiveProfileIndex();
+            int diffIdx = static_cast<int>(board.getDifficulty());
+            profiles[idx].wins[diffIdx]++;
+            if (profiles[idx].bestTimeSec[diffIdx] < 0.0 || elapsedTime < profiles[idx].bestTimeSec[diffIdx]) {
+                profiles[idx].bestTimeSec[diffIdx] = elapsedTime;
+            }
+            sortProfilesForLeaderboard(board.getDifficulty());
             saveProfiles();
         }
         updateConfetti(dt);
@@ -775,11 +1322,15 @@ void GameUI::update(Board& board) {
     }
 
     bool overButton = CheckCollisionPointRec(virtualMouse, profileButton) ||
+                      CheckCollisionPointRec(virtualMouse, difficultyButton) ||
+                      CheckCollisionPointRec(virtualMouse, onlineButton) ||
                       CheckCollisionPointRec(virtualMouse, langButton) ||
                       CheckCollisionPointRec(virtualMouse, themeButton) ||
                       CheckCollisionPointRec(virtualMouse, resetButton) ||
                       CheckCollisionPointRec(virtualMouse, newRollButton) ||
                       CheckCollisionPointRec(virtualMouse, quitButton) ||
+                      (!board.isSolved() && (CheckCollisionPointRec(virtualMouse, hintButton) ||
+                                             CheckCollisionPointRec(virtualMouse, solveButton))) ||
                       (!undoStack.empty() && CheckCollisionPointRec(virtualMouse, undoButton)) ||
                       (heldPieceId != -1 && (CheckCollisionPointRec(virtualMouse, rotateButton) ||
                                              CheckCollisionPointRec(virtualMouse, flipButton)));
@@ -796,8 +1347,24 @@ void GameUI::update(Board& board) {
     // Open Player Profile / Leaderboard Selector [U]
     bool profileClicked = IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && CheckCollisionPointRec(virtualMouse, profileButton);
     if (profileClicked || IsKeyPressed(KEY_U)) {
+        sortProfilesForLeaderboard(board.getDifficulty());
         isProfileModalOpen = true;
         newProfileInput.clear();
+        PlaySound(sfxRotate);
+        return;
+    }
+
+    // Cycle Difficulty Level [D]
+    bool diffClicked = IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && CheckCollisionPointRec(virtualMouse, difficultyButton);
+    if (diffClicked || IsKeyPressed(KEY_D)) {
+        cycleDifficulty(board);
+        return;
+    }
+
+    // Open Online Multiplayer Modal [M]
+    bool onlineClicked = IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && CheckCollisionPointRec(virtualMouse, onlineButton);
+    if (onlineClicked || IsKeyPressed(KEY_M)) {
+        isMultiplayerModalOpen = true;
         PlaySound(sfxRotate);
         return;
     }
@@ -819,6 +1386,22 @@ void GameUI::update(Board& board) {
         return;
     }
 
+    // Hint [H]
+    bool hintClicked = IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && CheckCollisionPointRec(virtualMouse, hintButton);
+    if (hintClicked || IsKeyPressed(KEY_H)) {
+        triggerHint(board);
+        if (netManager.isConnected()) netManager.sendBoardUpdate(board);
+        return;
+    }
+
+    // Auto-Solve [S]
+    bool solveClicked = IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && CheckCollisionPointRec(virtualMouse, solveButton);
+    if (solveClicked || IsKeyPressed(KEY_S)) {
+        triggerAutoSolve(board);
+        if (netManager.isConnected()) netManager.sendBoardUpdate(board);
+        return;
+    }
+
     // Undo Last Move [Z]
     bool undoClicked = IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && CheckCollisionPointRec(virtualMouse, undoButton);
     if (undoClicked || IsKeyPressed(KEY_Z)) {
@@ -836,10 +1419,26 @@ void GameUI::update(Board& board) {
     // New Roll [SPACE]
     bool newRollClicked = IsMouseButtonPressed(MOUSE_LEFT_BUTTON) && CheckCollisionPointRec(virtualMouse, newRollButton);
     if (newRollClicked || IsKeyPressed(KEY_SPACE)) {
+        if (netManager.isConnected()) {
+            if (netManager.getRole() == NetRole::Host) {
+                startMultiplayerMatchAsHost(board);
+            } else {
+                bool isHeb = (currentLang == Language::Hebrew);
+                solverStatusMsg = isHeb
+                    ? "רק המארח (Host) יכול להתחיל הגרלה חדשה בחדר"
+                    : "Only the Room Host can start a new roll";
+                solverStatusTimer = 3.0f;
+                PlaySound(sfxInvalid);
+            }
+            return;
+        }
+
         board.rollDiceAndPlaceBlockers();
         undoStack.clear();
         heldPieceId = -1;
         isClickHoldMode = false;
+        solvedByAutoSolver = false;
+        solverStatusTimer = 0.0f;
         elapsedTime = 0.0;
         timerRunning = true;
         winSoundPlayed = false;
@@ -894,6 +1493,9 @@ void GameUI::update(Board& board) {
                     if (cellVal >= 1 && cellVal <= Board::NUM_PIECES) {
                         pushUndoSnapshot(board);
                         board.removePiece(cellVal);
+                        if (netManager.isConnected()) {
+                            netManager.sendBoardUpdate(board);
+                        }
                         heldPieceId = cellVal;
                         dragOffset = { CELL_SIZE * 0.5f, CELL_SIZE * 0.5f };
                         pickupMousePos = virtualMouse;
@@ -930,7 +1532,8 @@ void GameUI::update(Board& board) {
     }
 }
 
-void GameUI::drawStyledBlock(float x, float y, float size, Color baseColor, bool elevated, float flashAlpha) const {
+void GameUI::drawStyledBlock(float x, float y, float size, Color baseColor, bool elevated,
+                             float flashAlpha, bool isRestricted) const {
     float pad = 2.5f;
     Rectangle rect = { x + pad, y + pad, size - pad * 2, size - pad * 2 };
 
@@ -948,8 +1551,23 @@ void GameUI::drawStyledBlock(float x, float y, float size, Color baseColor, bool
         DrawRectangleRounded(rect, 0.22f, 4, Fade(WHITE, flashAlpha * 0.55f));
     }
 
-    Color borderCol = (currentTheme == ThemeMode::LightWood) ? Fade({ 45, 25, 15, 255 }, 0.25f) : Fade(WHITE, 0.22f);
-    DrawRectangleRoundedLinesEx(rect, 0.22f, 4, 1.5f, borderCol);
+    if (isRestricted) {
+        // Distinctive golden double-border + inner diamond emblem for restricted pieces
+        Color goldGlow = { 250, 204, 21, 255 };
+        DrawRectangleRoundedLinesEx(rect, 0.22f, 4, 2.8f, goldGlow);
+
+        Rectangle innerFrame = { rect.x + 4.5f, rect.y + 4.5f, rect.width - 9.0f, rect.height - 9.0f };
+        DrawRectangleRoundedLinesEx(innerFrame, 0.18f, 4, 1.2f, Fade(WHITE, 0.78f));
+
+        float cx = rect.x + rect.width * 0.5f;
+        float cy = rect.y + rect.height * 0.5f;
+        float r = size * 0.12f;
+        DrawPoly({ cx, cy }, 4, r, 0.0f, Fade(goldGlow, 0.92f));
+        DrawPolyLinesEx({ cx, cy }, 4, r, 0.0f, 1.3f, { 120, 53, 15, 230 });
+    } else {
+        Color borderCol = (currentTheme == ThemeMode::LightWood) ? Fade({ 45, 25, 15, 255 }, 0.25f) : Fade(WHITE, 0.22f);
+        DrawRectangleRoundedLinesEx(rect, 0.22f, 4, 1.5f, borderCol);
+    }
 }
 
 void GameUI::draw(const Board& board) const {
@@ -976,7 +1594,11 @@ void GameUI::draw(const Board& board) const {
     drawProgressBar(board);
     drawTrayPieces(board, virtualMouse);
 
-    if (!isProfileModalOpen) {
+    if (netManager.isConnected() && matchStarted) {
+        drawOpponentMiniBoard();
+    }
+
+    if (!isProfileModalOpen && !isMultiplayerModalOpen) {
         drawHeldPieceAndGhost(board, virtualMouse);
     }
 
@@ -985,12 +1607,16 @@ void GameUI::draw(const Board& board) const {
                          { p.size * 0.5f, p.size * 0.3f }, p.rotation, p.color);
     }
 
-    if (board.isSolved()) {
+    if (board.isSolved() || matchOutcome == 2) {
         drawWinBanner();
     }
 
     if (isProfileModalOpen) {
-        drawProfileModal(virtualMouse);
+        drawProfileModal(virtualMouse, board.getDifficulty());
+    }
+
+    if (isMultiplayerModalOpen) {
+        drawMultiplayerModal(virtualMouse);
     }
 
     EndMode2D();
@@ -1010,18 +1636,46 @@ void GameUI::drawHeaderAndControls(const Board& board, Vector2 virtualMouse) con
         std::string titleKey = "הריבוע הגאוני";
         auto itT = visualTextCache.find(titleKey);
         if (itT == visualTextCache.end()) itT = visualTextCache.emplace(titleKey, prepareVisualText(titleKey)).first;
-        Vector2 tSize = MeasureTextEx(uiFont, itT->second.c_str(), 28, 0.6f);
-        DrawTextEx(uiFont, itT->second.c_str(), { boardRight - tSize.x, 20.0f }, 28, 0.6f, titleColor);
+        Vector2 tSize = MeasureTextEx(uiFont, itT->second.c_str(), 22, 0.6f);
+        DrawTextEx(uiFont, itT->second.c_str(), { boardRight - tSize.x, 22.0f }, 22, 0.6f, titleColor);
 
         std::string subKey = "קליק או גרירה להזזה | קליק על הלוח להנחה | ימני לביטול";
         auto itS = visualTextCache.find(subKey);
         if (itS == visualTextCache.end()) itS = visualTextCache.emplace(subKey, prepareVisualText(subKey)).first;
         Vector2 sSize = MeasureTextEx(uiFont, itS->second.c_str(), 14, 0.6f);
-        DrawTextEx(uiFont, itS->second.c_str(), { boardRight - sSize.x, 58.0f }, 14, 0.6f, subColor);
+        DrawTextEx(uiFont, itS->second.c_str(), { boardRight - sSize.x, 56.0f }, 14, 0.6f, subColor);
     } else {
-        drawTextSmooth("THE GENIUS SQUARE", boardX - 16.0f, 22.0f, 24, titleColor);
+        drawTextSmooth("GENIUS SQUARE", boardX - 16.0f, 24.0f, 18, titleColor);
         drawTextSmooth("Click or Drag a piece | Click board to place | Right-Click to cancel",
-                       boardX - 16.0f, 58.0f, 14, subColor);
+                       boardX - 16.0f, 56.0f, 14, subColor);
+    }
+
+    // Status & error notification banner (shows invalid placement reason or solver status)
+    if (solverStatusTimer > 0.0f && !solverStatusMsg.empty()) {
+        Rectangle statusPill = { boardX - 16.0f, 80.0f, Board::SIZE * CELL_SIZE + 32.0f, 26.0f };
+        bool isWarning = (solverStatusMsg.find("אסור") != std::string::npos ||
+                          solverStatusMsg.find("Invalid") != std::string::npos ||
+                          solverStatusMsg.find("אין") != std::string::npos ||
+                          solverStatusMsg.find("No valid") != std::string::npos);
+
+        Color pillBg = isWarning
+            ? (isWood ? Color{ 254, 226, 226, 250 } : Color{ 69, 10, 10, 245 })
+            : (isWood ? Color{ 232, 221, 203, 245 } : Color{ 30, 41, 59, 245 });
+        Color pillText = isWarning
+            ? (isWood ? Color{ 185, 28, 28, 255 } : Color{ 252, 165, 165, 255 })
+            : (isWood ? Color{ 15, 118, 110, 255 } : Color{ 56, 189, 248, 255 });
+
+        DrawRectangleRounded(statusPill, 0.35f, 4, pillBg);
+        DrawRectangleRoundedLinesEx(statusPill, 0.35f, 4, 1.4f, pillText);
+
+        auto itMsg = visualTextCache.find(solverStatusMsg);
+        if (itMsg == visualTextCache.end()) {
+            itMsg = visualTextCache.emplace(solverStatusMsg, prepareVisualText(solverStatusMsg)).first;
+        }
+        Vector2 mSize = MeasureTextEx(uiFont, itMsg->second.c_str(), 13.5f, 0.6f);
+        DrawTextEx(uiFont, itMsg->second.c_str(),
+                   { statusPill.x + (statusPill.width - mSize.x) * 0.5f, statusPill.y + (statusPill.height - mSize.y) * 0.5f },
+                   13.5f, 0.6f, pillText);
     }
 
     // Active User Profile / Leaderboard Button
@@ -1031,25 +1685,61 @@ void GameUI::drawHeaderAndControls(const Board& board, Vector2 virtualMouse) con
         ? (profHovered ? Color{ 218, 203, 180, 255 } : Color{ 232, 221, 203, 255 })
         : (profHovered ? Color{ 51, 65, 85, 255 } : Color{ 30, 41, 59, 255 });
     std::string profLabel = isHeb ? ("שחקן: " + activeUser.name) : ("Player: " + activeUser.name);
-    drawButtonCentered(profileButton, profLabel, 14.5f, profBg, titleColor);
+    drawButtonCentered(profileButton, profLabel, 13.5f, profBg, titleColor);
     DrawRectangleRoundedLinesEx(profileButton, 0.25f, 4, 1.5f, isWood ? Color{ 184, 156, 122, 255 } : Color{ 71, 85, 105, 255 });
 
-    // Stats Pill Bar (Time | Wins | Best)
+    // Difficulty Level Selector Button [D]
+    std::string diffLabel;
+    Color diffCol = { 22, 163, 74, 255 };
+    switch (board.getDifficulty()) {
+        case Difficulty::Beginner:
+            diffLabel = isHeb ? "שלב: מתחילים [D]" : "Level: Beginner [D]";
+            diffCol = { 22, 163, 74, 255 };
+            break;
+        case Difficulty::Junior:
+            diffLabel = isHeb ? "שלב: צעירים [D]" : "Level: Junior [D]";
+            diffCol = { 14, 165, 233, 255 };
+            break;
+        case Difficulty::Advanced:
+            diffLabel = isHeb ? "שלב: מתקדמים [D]" : "Level: Advanced [D]";
+            diffCol = { 217, 119, 6, 255 };
+            break;
+        case Difficulty::Expert:
+            diffLabel = isHeb ? "שלב: מומחים [D]" : "Level: Expert [D]";
+            diffCol = { 220, 38, 38, 255 };
+            break;
+        case Difficulty::Champions:
+            diffLabel = isHeb ? "שלב: אלופים [D]" : "Level: Champions [D]";
+            diffCol = { 126, 34, 206, 255 };
+            break;
+    }
+    drawButtonCentered(difficultyButton, diffLabel, 13.5f, diffCol, WHITE);
+
+    // Online Multiplayer Button [M]
+    bool onlineHovered = CheckCollisionPointRec(virtualMouse, onlineButton);
+    Color onlineCol = netManager.isConnected()
+        ? Color{ 22, 163, 74, 255 }
+        : (onlineHovered ? Color{ 37, 99, 235, 255 } : Color{ 29, 78, 216, 255 });
+    std::string onlineLabel = isHeb ? "אונליין [M]" : "Online [M]";
+    drawButtonCentered(onlineButton, onlineLabel, 13.5f, onlineCol, WHITE);
+
+    // Stats Pill Bar (Time | Wins | Best for current difficulty)
+    int diffIdx = static_cast<int>(board.getDifficulty());
     int totalSeconds = static_cast<int>(elapsedTime);
     char currentStr[48];
     std::snprintf(currentStr, sizeof(currentStr), isHeb ? "זמן: %02d:%02d" : "Time: %02d:%02d",
                   totalSeconds / 60, totalSeconds % 60);
 
     char bestStr[48];
-    if (activeUser.bestTimeSec < 0.0) {
+    if (activeUser.bestTimeSec[diffIdx] < 0.0) {
         std::snprintf(bestStr, sizeof(bestStr), isHeb ? "שיא: --:--" : "Best: --:--");
     } else {
-        int bSec = static_cast<int>(activeUser.bestTimeSec);
+        int bSec = static_cast<int>(activeUser.bestTimeSec[diffIdx]);
         std::snprintf(bestStr, sizeof(bestStr), isHeb ? "שיא: %02d:%02d" : "Best: %02d:%02d", bSec / 60, bSec % 60);
     }
 
     char winsStr[48];
-    std::snprintf(winsStr, sizeof(winsStr), isHeb ? "ניצחונות: %d" : "Wins: %d", activeUser.wins);
+    std::snprintf(winsStr, sizeof(winsStr), isHeb ? "ניצחונות: %d" : "Wins: %d", activeUser.wins[diffIdx]);
 
     Rectangle statsPill = { panelX, 72.0f, static_cast<float>(PANEL_W), 36.0f };
     DrawRectangleRounded(statsPill, 0.3f, 4, isWood ? Color{ 232, 221, 203, 255 } : Color{ 30, 41, 59, 255 });
@@ -1087,7 +1777,7 @@ void GameUI::drawHeaderAndControls(const Board& board, Vector2 virtualMouse) con
     Color quitColor = quitHovered ? Color{ 239, 68, 68, 255 } : Color{ 185, 28, 28, 255 };
     drawButtonCentered(quitButton, isHeb ? "יציאה" : "Quit", 14.5f, quitColor, WHITE);
 
-    // Second-Row Piece Controls: Rotate [R], Flip [F], Undo [Z]
+    // Second-Row Piece & Solver Controls: Rotate [R], Flip [F], Undo [Z], Hint [H], Solve [S]
     bool hasHeld = (heldPieceId != -1);
     bool rotHovered = CheckCollisionPointRec(virtualMouse, rotateButton);
     bool flipHovered = CheckCollisionPointRec(virtualMouse, flipButton);
@@ -1102,8 +1792,8 @@ void GameUI::drawHeaderAndControls(const Board& board, Vector2 virtualMouse) con
         ? (isWood ? WHITE : Color{ 15, 23, 42, 255 })
         : (isWood ? Color{ 141, 120, 98, 255 } : Color{ 100, 116, 139, 255 });
 
-    drawButtonCentered(rotateButton, isHeb ? "סיבוב 90 [R]" : "Rotate [R]", 15.0f, rotHovered ? actionHoverBg : actionBg, actionTextCol);
-    drawButtonCentered(flipButton,   isHeb ? "היפוך [F]"    : "Flip [F]",   15.0f, flipHovered ? actionHoverBg : actionBg, actionTextCol);
+    drawButtonCentered(rotateButton, isHeb ? "סיבוב [R]" : "Rotate [R]", 14.0f, rotHovered ? actionHoverBg : actionBg, actionTextCol);
+    drawButtonCentered(flipButton,   isHeb ? "היפוך [F]" : "Flip [F]",   14.0f, flipHovered ? actionHoverBg : actionBg, actionTextCol);
 
     bool canUndo = !undoStack.empty();
     bool undoHovered = CheckCollisionPointRec(virtualMouse, undoButton);
@@ -1112,7 +1802,22 @@ void GameUI::drawHeaderAndControls(const Board& board, Vector2 virtualMouse) con
                   : (undoHovered ? Color{ 168, 85, 247, 255 } : Color{ 147, 51, 234, 255 }))
         : (isWood ? Color{ 214, 202, 184, 255 } : Color{ 30, 41, 59, 255 });
     Color undoTextCol = canUndo ? WHITE : (isWood ? Color{ 141, 120, 98, 255 } : Color{ 100, 116, 139, 255 });
-    drawButtonCentered(undoButton, isHeb ? "בטל [Z]" : "Undo [Z]", 15.0f, undoBg, undoTextCol);
+    drawButtonCentered(undoButton, isHeb ? "בטל [Z]" : "Undo [Z]", 14.0f, undoBg, undoTextCol);
+
+    bool isSolved = board.isSolved();
+    bool hintHovered = CheckCollisionPointRec(virtualMouse, hintButton);
+    Color hintBg = !isSolved
+        ? (hintHovered ? Color{ 217, 119, 6, 255 } : Color{ 180, 83, 9, 255 })
+        : (isWood ? Color{ 214, 202, 184, 255 } : Color{ 30, 41, 59, 255 });
+    Color hintTextCol = !isSolved ? WHITE : (isWood ? Color{ 141, 120, 98, 255 } : Color{ 100, 116, 139, 255 });
+    drawButtonCentered(hintButton, isHeb ? "רמז [H]" : "Hint [H]", 14.0f, hintBg, hintTextCol);
+
+    bool solveHovered = CheckCollisionPointRec(virtualMouse, solveButton);
+    Color solveBg = !isSolved
+        ? (solveHovered ? Color{ 22, 163, 74, 255 } : Color{ 21, 128, 61, 255 })
+        : (isWood ? Color{ 214, 202, 184, 255 } : Color{ 30, 41, 59, 255 });
+    Color solveTextCol = !isSolved ? WHITE : (isWood ? Color{ 141, 120, 98, 255 } : Color{ 100, 116, 139, 255 });
+    drawButtonCentered(solveButton, isHeb ? "פתור [S]" : "Solve [S]", 14.0f, solveBg, solveTextCol);
 
     // Symmetrical Tray Panel aligned strictly with side panel & board bottom
     float trayTop = 170.0f;
@@ -1125,6 +1830,53 @@ void GameUI::drawHeaderAndControls(const Board& board, Vector2 virtualMouse) con
     };
     DrawRectangleRounded(trayPanel, 0.04f, 4, isWood ? Color{ 235, 226, 210, 255 } : Color{ 30, 41, 59, 255 });
     DrawRectangleRoundedLinesEx(trayPanel, 0.04f, 4, 2.0f, isWood ? Color{ 205, 190, 168, 255 } : Color{ 51, 65, 85, 255 });
+}
+
+void GameUI::drawOpponentMiniBoard() const {
+    bool isWood = (currentTheme == ThemeMode::LightWood);
+    bool isHeb = (currentLang == Language::Hebrew);
+
+    float panelX = getSidePanelX();
+    float py = getBoardOffsetY() + Board::SIZE * CELL_SIZE + 26.0f;
+    float pw = static_cast<float>(PANEL_W);
+    float ph = 48.0f;
+
+    Color cardBg = isWood ? Color{ 232, 221, 203, 255 } : Color{ 30, 41, 59, 255 };
+    Color borderCol = isWood ? Color{ 15, 118, 110, 255 } : Color{ 56, 189, 248, 255 };
+    Color textCol = isWood ? Color{ 62, 39, 35, 255 } : Color{ 248, 250, 252, 255 };
+
+    DrawRectangleRounded({ panelX, py, pw, ph }, 0.25f, 4, cardBg);
+    DrawRectangleRoundedLinesEx({ panelX, py, pw, ph }, 0.25f, 4, 1.8f, borderCol);
+
+    float miniCell = 6.0f;
+    float gridX = panelX + 14.0f;
+    float gridY = py + (ph - Board::SIZE * miniCell) * 0.5f;
+
+    for (int r = 0; r < Board::SIZE; ++r) {
+        for (int c = 0; c < Board::SIZE; ++c) {
+            int val = netManager.getOpponentCell(r, c);
+            Color cellCol = isWood ? Color{ 212, 185, 148, 255 } : Color{ 51, 65, 85, 255 };
+            if (val == static_cast<int>(CellState::Blocker)) {
+                cellCol = isWood ? Color{ 109, 76, 53, 255 } : Color{ 226, 185, 130, 255 };
+            } else if (val >= 1 && val <= Board::NUM_PIECES) {
+                cellCol = pieceColors[val];
+            }
+            DrawRectangle(static_cast<int>(gridX + c * miniCell),
+                          static_cast<int>(gridY + r * miniCell),
+                          static_cast<int>(miniCell - 1),
+                          static_cast<int>(miniCell - 1), cellCol);
+        }
+    }
+
+    char oppBuf[96];
+    if (isHeb) {
+        std::snprintf(oppBuf, sizeof(oppBuf), "יריב חי (%s): %d / 29 משבצות",
+                      netManager.getOpponentName().c_str(), netManager.getOpponentFilledCount());
+    } else {
+        std::snprintf(oppBuf, sizeof(oppBuf), "Live Rival (%s): %d / 29 cells",
+                      netManager.getOpponentName().c_str(), netManager.getOpponentFilledCount());
+    }
+    drawTextSmooth(oppBuf, gridX + Board::SIZE * miniCell + 14.0f, py + 15.0f, 15.0f, textCol);
 }
 
 void GameUI::drawBoardGrid(const Board& board, Vector2 shakeOffset) const {
@@ -1199,7 +1951,8 @@ void GameUI::drawBoardGrid(const Board& board, Vector2 shakeOffset) const {
                 float flash = (cellVal == lastPlacedPieceId && placeFlashTimer > 0.0f)
                     ? (placeFlashTimer / 0.28f)
                     : 0.0f;
-                drawStyledBlock(x, y, static_cast<float>(CELL_SIZE), pieceColors[cellVal], false, flash);
+                drawStyledBlock(x, y, static_cast<float>(CELL_SIZE), pieceColors[cellVal], false, flash,
+                                board.isRestrictedPiece(cellVal));
             }
         }
     }
@@ -1256,6 +2009,7 @@ void GameUI::drawTrayPieces(const Board& board, Vector2 virtualMouse) const {
         const Piece& piece = board.getPiece(id);
         bool isUnavailable = board.isPiecePlaced(id) || (id == heldPieceId);
         bool isHovered = (id == hoveredTrayId);
+        bool restricted = board.isRestrictedPiece(id);
 
         Vector2 basePos = getTrayPieceBasePos(id);
 
@@ -1272,13 +2026,15 @@ void GameUI::drawTrayPieces(const Board& board, Vector2 virtualMouse) const {
                 (maxR + 1) * TRAY_CELL_SIZE + 32.0f
             };
             DrawRectangleRounded(hoverBox, 0.18f, 4, Fade(pieceColors[id], isWood ? 0.18f : 0.25f));
-            DrawRectangleRoundedLinesEx(hoverBox, 0.18f, 4, 2.2f, pieceColors[id]);
+            DrawRectangleRoundedLinesEx(hoverBox, 0.18f, 4, 2.2f, restricted ? Color{ 250, 204, 21, 255 } : pieceColors[id]);
         }
 
-        std::string label = std::to_string(id) + " - " + piece.getName();
+        std::string label = std::to_string(id) + " - " + piece.getName() + (restricted ? " *" : "");
         Color labelColor = isUnavailable
             ? (isWood ? Color{ 185, 170, 150, 255 } : Color{ 71, 85, 105, 255 })
-            : (isHovered ? pieceColors[id] : (isWood ? Color{ 93, 64, 55, 255 } : Color{ 203, 213, 225, 255 }));
+            : (restricted
+                ? (isWood ? Color{ 180, 83, 9, 255 } : Color{ 250, 204, 21, 255 })
+                : (isHovered ? pieceColors[id] : (isWood ? Color{ 93, 64, 55, 255 } : Color{ 203, 213, 225, 255 })));
 
         drawTextSmooth(label, basePos.x, basePos.y - 21.0f, isHovered ? 16.0f : 15.0f, labelColor);
 
@@ -1291,7 +2047,7 @@ void GameUI::drawTrayPieces(const Board& board, Vector2 virtualMouse) const {
                 DrawRectangleRounded({ px + 2, py + 2, TRAY_CELL_SIZE - 4, TRAY_CELL_SIZE - 4 },
                                      0.2f, 4, emptySlotCol);
             } else {
-                drawStyledBlock(px, py, static_cast<float>(TRAY_CELL_SIZE), pieceColors[id], isHovered);
+                drawStyledBlock(px, py, static_cast<float>(TRAY_CELL_SIZE), pieceColors[id], isHovered, 0.0f, restricted);
                 if (isHovered) {
                     DrawRectangleRoundedLinesEx({ px + 1.5f, py + 1.5f, TRAY_CELL_SIZE - 3.0f, TRAY_CELL_SIZE - 3.0f },
                                                 0.22f, 4, 2.0f, WHITE);
@@ -1300,11 +2056,11 @@ void GameUI::drawTrayPieces(const Board& board, Vector2 virtualMouse) const {
         }
     }
 }
-
 void GameUI::drawHeldPieceAndGhost(const Board& board, Vector2 virtualMouse) const {
     if (heldPieceId == -1) return;
 
     const Piece& piece = board.getPiece(heldPieceId);
+    bool restricted = board.isRestrictedPiece(heldPieceId);
     float bx = getBoardOffsetX();
     float by = getBoardOffsetY();
     Vector2 topLeft = { virtualMouse.x - dragOffset.x, virtualMouse.y - dragOffset.y };
@@ -1314,6 +2070,30 @@ void GameUI::drawHeldPieceAndGhost(const Board& board, Vector2 virtualMouse) con
         bool valid = board.canPlacePiece(heldPieceId, target.r, target.c);
         Color ghostFill = valid ? Fade({ 22, 163, 74, 255 }, 0.35f) : Fade({ 220, 38, 38, 255 }, 0.35f);
         Color ghostOutline = valid ? Color{ 21, 128, 61, 240 } : Color{ 185, 28, 28, 240 };
+
+        // Highlight orthogonally adjacent forbidden perimeter when holding a restricted piece
+        if (restricted) {
+            const int dr[4] = { -1, 1, 0, 0 };
+            const int dc[4] = { 0, 0, -1, 1 };
+            for (const auto& cell : piece.getCells()) {
+                int r = target.r + cell.r;
+                int c = target.c + cell.c;
+                for (int d = 0; d < 4; ++d) {
+                    int nr = r + dr[d];
+                    int nc = c + dc[d];
+                    if (nr >= 0 && nr < Board::SIZE && nc >= 0 && nc < Board::SIZE) {
+                        int neighborVal = board.getCell(nr, nc);
+                        if (neighborVal >= 1 && neighborVal <= Board::NUM_PIECES &&
+                            neighborVal != heldPieceId && board.isRestrictedPiece(neighborVal)) {
+                            float nx = bx + nc * CELL_SIZE;
+                            float ny = by + nr * CELL_SIZE;
+                            DrawRectangleRoundedLinesEx({ nx + 2, ny + 2, CELL_SIZE - 4, CELL_SIZE - 4 },
+                                                        0.18f, 4, 3.0f, Color{ 239, 68, 68, 245 });
+                        }
+                    }
+                }
+            }
+        }
 
         for (const auto& cell : piece.getCells()) {
             int r = target.r + cell.r;
@@ -1329,7 +2109,9 @@ void GameUI::drawHeldPieceAndGhost(const Board& board, Vector2 virtualMouse) con
 
     bool overActionButtons = CheckCollisionPointRec(virtualMouse, rotateButton) ||
                              CheckCollisionPointRec(virtualMouse, flipButton) ||
-                             CheckCollisionPointRec(virtualMouse, undoButton);
+                             CheckCollisionPointRec(virtualMouse, undoButton) ||
+                             CheckCollisionPointRec(virtualMouse, hintButton) ||
+                             CheckCollisionPointRec(virtualMouse, solveButton);
 
     Vector2 drawOrigin = overActionButtons
         ? Vector2{ bx + CELL_SIZE * 2.0f, by + CELL_SIZE * 2.0f }
@@ -1338,7 +2120,7 @@ void GameUI::drawHeldPieceAndGhost(const Board& board, Vector2 virtualMouse) con
     for (const auto& cell : piece.getCells()) {
         float px = drawOrigin.x + cell.c * CELL_SIZE;
         float py = drawOrigin.y + cell.r * CELL_SIZE;
-        drawStyledBlock(px, py, static_cast<float>(CELL_SIZE), pieceColors[heldPieceId], true);
+        drawStyledBlock(px, py, static_cast<float>(CELL_SIZE), pieceColors[heldPieceId], true, 0.0f, restricted);
     }
 }
 
@@ -1348,22 +2130,51 @@ void GameUI::drawWinBanner() const {
     float by = getBoardOffsetY() + 160.0f;
     float bw = Board::SIZE * CELL_SIZE;
 
+    bool opponentWonFirst = (matchOutcome == 2);
+    Color bannerBg = opponentWonFirst
+        ? Color{ 185, 28, 28, 245 }
+        : (solvedByAutoSolver ? Color{ 30, 64, 175, 245 } : Color{ 21, 128, 61, 245 });
+    Color bannerBorder = opponentWonFirst
+        ? Color{ 252, 165, 165, 255 }
+        : (solvedByAutoSolver ? Color{ 56, 189, 248, 255 } : Color{ 250, 204, 21, 255 });
+
     DrawRectangleRounded({ bx + 6, by + 8, bw, 115.0f }, 0.15f, 4, Fade(BLACK, 0.45f));
-    DrawRectangleRounded({ bx, by, bw, 115.0f }, 0.15f, 4, { 21, 128, 61, 245 });
-    DrawRectangleRoundedLinesEx({ bx, by, bw, 115.0f }, 0.15f, 4, 2.5f, { 250, 204, 21, 255 });
+    DrawRectangleRounded({ bx, by, bw, 115.0f }, 0.15f, 4, bannerBg);
+    DrawRectangleRoundedLinesEx({ bx, by, bw, 115.0f }, 0.15f, 4, 2.5f, bannerBorder);
+
+    if (opponentWonFirst) {
+        char sub[96];
+        if (isHeb) {
+            drawTextSmooth("היריב סיים ראשון!", bx + 105, by + 22, 28, WHITE);
+            std::snprintf(sub, sizeof(sub), "%s סיים תוך %.1f שניות", netManager.getOpponentName().c_str(), opponentFinalTime);
+            drawTextSmooth(sub, bx + 115, by + 70, 16, { 254, 226, 226, 255 });
+        } else {
+            drawTextSmooth("OPPONENT FINISHED FIRST!", bx + 32, by + 22, 25, WHITE);
+            std::snprintf(sub, sizeof(sub), "%s solved in %.1fs", netManager.getOpponentName().c_str(), opponentFinalTime);
+            drawTextSmooth(sub, bx + 125, by + 70, 16, { 254, 226, 226, 255 });
+        }
+        return;
+    }
 
     if (isHeb) {
-        drawTextSmooth("הלוח נפתר בהצלחה!", bx + 92, by + 22, 30, WHITE);
+        std::string headline = (matchOutcome == 1)
+            ? "ניצחת בתחרות האונליין!"
+            : (solvedByAutoSolver ? "הלוח נפתר ע\"י האלגוריתם" : "הלוח נפתר בהצלחה!");
+        drawTextSmooth(headline, bx + 75, by + 22, 27, WHITE);
         drawTextSmooth("לחצי על SPACE או על 'הגרלה חדשה' למשחק נוסף", bx + 48, by + 70, 15, { 220, 252, 231, 255 });
     } else {
-        drawTextSmooth("PUZZLE SOLVED!", bx + 75, by + 22, 32, WHITE);
+        std::string headline = (matchOutcome == 1)
+            ? "YOU WON THE LIVE MATCH!"
+            : (solvedByAutoSolver ? "SOLVED BY ALGORITHM" : "PUZZLE SOLVED!");
+        drawTextSmooth(headline, bx + 45, by + 22, 25, WHITE);
         drawTextSmooth("Press [SPACE] or click 'New Roll' to play again", bx + 34, by + 70, 15, { 220, 252, 231, 255 });
     }
 }
 
-void GameUI::drawProfileModal(Vector2 virtualMouse) const {
+void GameUI::drawProfileModal(Vector2 virtualMouse, Difficulty currentDiff) const {
     bool isWood = (currentTheme == ThemeMode::LightWood);
     bool isHeb = (currentLang == Language::Hebrew);
+    int diffIdx = static_cast<int>(currentDiff);
 
     DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Fade(BLACK, isStartupScreen ? 0.72f : 0.55f));
 
@@ -1376,14 +2187,21 @@ void GameUI::drawProfileModal(Vector2 virtualMouse) const {
     DrawRectangleRounded(modalBox, 0.06f, 4, panelBg);
     DrawRectangleRoundedLinesEx(modalBox, 0.06f, 4, 2.0f, isWood ? Color{ 166, 134, 98, 255 } : Color{ 71, 85, 105, 255 });
 
+    const char* diffNamesHeb[] = { "מתחילים", "צעירים", "מתקדמים", "מומחים", "אלופים" };
+    const char* diffNamesEng[] = { "Beginner", "Junior", "Advanced", "Expert", "Champions" };
+
     if (isHeb) {
-        std::string title = isStartupScreen ? "טבלת שיאים ובחירת שחקן" : "החלפת פרופיל ולוח שיאים";
+        std::string title = isStartupScreen
+            ? "טבלת שיאים ובחירת שחקן"
+            : (std::string("לוח שיאים - שלב ") + diffNamesHeb[diffIdx]);
         drawTextSmooth(title, modalBox.x + 25.0f, modalBox.y + 18.0f, 20, textCol);
-        drawTextSmooth("מדורג לפי השיא האישי המהיר ביותר (בחרי שחקן או הוסיפי חדש):", modalBox.x + 25.0f, modalBox.y + 52.0f, 13.5f, subCol);
+        drawTextSmooth("מדורג לפי השיא האישי המהיר ביותר בשלב הנוכחי:", modalBox.x + 25.0f, modalBox.y + 52.0f, 13.5f, subCol);
     } else {
-        std::string title = isStartupScreen ? "LEADERBOARD & PLAYER SELECT" : "SWITCH PLAYER & LEADERBOARD";
+        std::string title = isStartupScreen
+            ? "LEADERBOARD & PLAYER SELECT"
+            : (std::string("LEADERBOARD - ") + diffNamesEng[diffIdx]);
         drawTextSmooth(title, modalBox.x + 25.0f, modalBox.y + 18.0f, 19, textCol);
-        drawTextSmooth("Ranked by fastest personal best time (click a player or add new):", modalBox.x + 25.0f, modalBox.y + 52.0f, 13.5f, subCol);
+        drawTextSmooth("Ranked by fastest personal best in current level:", modalBox.x + 25.0f, modalBox.y + 52.0f, 13.5f, subCol);
     }
 
     Rectangle modalLangBtn = { modalBox.x + modalBox.width - 122.0f, modalBox.y + 14.0f, 68.0f, 32.0f };
@@ -1411,22 +2229,25 @@ void GameUI::drawProfileModal(Vector2 virtualMouse) const {
             DrawRectangleRoundedLinesEx(rowRect, 0.22f, 4, 2.0f, isWood ? Color{ 15, 118, 110, 255 } : Color{ 56, 189, 248, 255 });
         }
 
+        double bestT = p.bestTimeSec[diffIdx];
+        int winsCount = p.wins[diffIdx];
+
         Color rankCol = subCol;
-        if (i == 0 && p.bestTimeSec >= 0.0) rankCol = isWood ? Color{ 180, 83, 9, 255 } : Color{ 250, 204, 21, 255 };
-        else if (i == 1 && p.bestTimeSec >= 0.0) rankCol = isWood ? Color{ 100, 116, 139, 255 } : Color{ 203, 213, 225, 255 };
-        else if (i == 2 && p.bestTimeSec >= 0.0) rankCol = Color{ 180, 105, 50, 255 };
+        if (i == 0 && bestT >= 0.0) rankCol = isWood ? Color{ 180, 83, 9, 255 } : Color{ 250, 204, 21, 255 };
+        else if (i == 1 && bestT >= 0.0) rankCol = isWood ? Color{ 100, 116, 139, 255 } : Color{ 203, 213, 225, 255 };
+        else if (i == 2 && bestT >= 0.0) rankCol = Color{ 180, 105, 50, 255 };
 
         std::string rankStr = "#" + std::to_string(i + 1);
         drawTextSmooth(rankStr, rowRect.x + 12.0f, rowRect.y + 11.0f, 15, rankCol);
         drawTextSmooth(p.name, rowRect.x + 48.0f, rowRect.y + 11.0f, 16, textCol);
 
         char statsBuf[64];
-        if (p.bestTimeSec < 0.0) {
-            std::snprintf(statsBuf, sizeof(statsBuf), isHeb ? "ניצחונות: %d  |  שיא: --:--" : "Wins: %d  |  Best: --:--", p.wins);
+        if (bestT < 0.0) {
+            std::snprintf(statsBuf, sizeof(statsBuf), isHeb ? "ניצחונות: %d  |  שיא: --:--" : "Wins: %d  |  Best: --:--", winsCount);
         } else {
-            int bSec = static_cast<int>(p.bestTimeSec);
+            int bSec = static_cast<int>(bestT);
             std::snprintf(statsBuf, sizeof(statsBuf), isHeb ? "ניצחונות: %d  |  שיא: %02d:%02d" : "Wins: %d  |  Best: %02d:%02d",
-                          p.wins, bSec / 60, bSec % 60);
+                          winsCount, bSec / 60, bSec % 60);
         }
         drawTextSmooth(statsBuf, rowRect.x + 225.0f, rowRect.y + 12.0f, 14, subCol);
     }
@@ -1449,4 +2270,40 @@ void GameUI::drawProfileModal(Vector2 virtualMouse) const {
         ? (isWood ? Color{ 185, 170, 150, 255 } : Color{ 51, 65, 85, 255 })
         : Color{ 15, 118, 110, 255 };
     drawButtonCentered(addBtn, isHeb ? "+ הוסף שחקן" : "+ Add Player", 15.0f, addBtnCol, WHITE);
+}
+
+
+void GameUI::cycleDifficulty(Board& board) {
+    int next = (static_cast<int>(board.getDifficulty()) + 1) % 5;
+    board.setDifficulty(static_cast<Difficulty>(next));
+    resetCurrentBoardPieces(board);
+    undoStack.clear();
+    elapsedTime = 0.0;
+    timerRunning = true;
+
+    bool isHeb = (currentLang == Language::Hebrew);
+    switch (board.getDifficulty()) {
+        case Difficulty::Beginner:
+            solverStatusMsg = isHeb ? "שלב מתחילים: מותר להניח את כל החלקים בכל מקום"
+                                    : "Beginner: All pieces can be placed anywhere";
+            break;
+        case Difficulty::Junior:
+            solverStatusMsg = isHeb ? "שלב צעירים: חלקים 1 ו-2 לא יכולים להיות צמודים"
+                                    : "Junior: Pieces 1 & 2 cannot touch orthogonally";
+            break;
+        case Difficulty::Advanced:
+            solverStatusMsg = isHeb ? "שלב מתקדמים: חלקים 1, 2 ו-3 לא יכולים להיות צמודים"
+                                    : "Advanced: Pieces 1, 2 & 3 cannot touch orthogonally";
+            break;
+        case Difficulty::Expert:
+            solverStatusMsg = isHeb ? "שלב מומחים: חלקים 2, 3 ו-4 לא יכולים להיות צמודים"
+                                    : "Expert: Pieces 2, 3 & 4 cannot touch orthogonally";
+            break;
+        case Difficulty::Champions:
+            solverStatusMsg = isHeb ? "שלב אלופים: חלקים 1, 2, 3 ו-4 לא יכולים להיות צמודים"
+                                    : "Champions: Pieces 1, 2, 3 & 4 cannot touch orthogonally";
+            break;
+    }
+    solverStatusTimer = 4.5f;
+    PlaySound(sfxRotate);
 }

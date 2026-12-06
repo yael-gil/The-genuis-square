@@ -76,28 +76,25 @@ void Board::rollDiceAndPlaceBlockers() {
     setBlockers(rolledBlockers);
 }
 
+// Add to Board.cpp:
+bool Board::isRestrictedPiece(int pieceId) const {
+    switch (currentDifficulty) {
+        case Difficulty::Beginner:
+            return false;
+        case Difficulty::Junior:
+            return (pieceId == 1 || pieceId == 2);
+        case Difficulty::Advanced:
+            return (pieceId == 1 || pieceId == 2 || pieceId == 3);
+        case Difficulty::Expert:
+            return (pieceId == 2 || pieceId == 3 || pieceId == 4);
+        case Difficulty::Champions:
+            return (pieceId == 1 || pieceId == 2 || pieceId == 3 || pieceId == 4);
+    }
+    return false;
+}
+
 bool Board::canPlacePiece(int pieceId, int targetR, int targetC) const {
-    if (pieceId < 1 || pieceId > NUM_PIECES || placedPieces[pieceId]) {
-        return false;
-    }
-
-    const Piece& piece = getPiece(pieceId);
-    for (const auto& cell : piece.getCells()) {
-        int boardR = targetR + cell.r;
-        int boardC = targetC + cell.c;
-
-        // Check board boundaries
-        if (boardR < 0 || boardR >= SIZE || boardC < 0 || boardC >= SIZE) {
-            return false;
-        }
-
-        // Check if cell is already occupied by a blocker or another piece
-        if (grid[boardR][boardC] != static_cast<int>(CellState::Empty)) {
-            return false;
-        }
-    }
-
-    return true;
+    return checkPlacementError(pieceId, targetR, targetC) == PlacementError::None;
 }
 
 bool Board::placePiece(int pieceId, int targetR, int targetC) {
@@ -159,4 +156,49 @@ void Board::printConsole() const {
         std::cout << "|\n";
     }
     std::cout << "  +-------------+\n";
+}
+
+PlacementError Board::checkPlacementError(int pieceId, int targetR, int targetC) const {
+    if (pieceId < 1 || pieceId > NUM_PIECES || placedPieces[pieceId]) {
+        return PlacementError::CellOccupied;
+    }
+
+    bool currentIsRestricted = isRestrictedPiece(pieceId);
+    const int dr[4] = { -1, 1, 0, 0 };
+    const int dc[4] = { 0, 0, -1, 1 };
+
+    const Piece& piece = getPiece(pieceId);
+    // First pass: check boundaries and occupied cells
+    for (const auto& cell : piece.getCells()) {
+        int boardR = targetR + cell.r;
+        int boardC = targetC + cell.c;
+
+        if (boardR < 0 || boardR >= SIZE || boardC < 0 || boardC >= SIZE) {
+            return PlacementError::OutOfBounds;
+        }
+        if (grid[boardR][boardC] != static_cast<int>(CellState::Empty)) {
+            return PlacementError::CellOccupied;
+        }
+    }
+
+    // Second pass: check orthogonal adjacency restriction for special pieces
+    if (currentIsRestricted) {
+        for (const auto& cell : piece.getCells()) {
+            int boardR = targetR + cell.r;
+            int boardC = targetC + cell.c;
+            for (int d = 0; d < 4; ++d) {
+                int nr = boardR + dr[d];
+                int nc = boardC + dc[d];
+                if (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE) {
+                    int neighborVal = grid[nr][nc];
+                    if (neighborVal >= 1 && neighborVal <= NUM_PIECES &&
+                        neighborVal != pieceId && isRestrictedPiece(neighborVal)) {
+                        return PlacementError::AdjacencyRuleViolated;
+                    }
+                }
+            }
+        }
+    }
+
+    return PlacementError::None;
 }

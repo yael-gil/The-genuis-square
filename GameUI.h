@@ -2,6 +2,8 @@
 #pragma once
 #include "raylib.h"
 #include "Board.h"
+#include "Solver.h"
+#include "NetworkManager.h"
 #include <array>
 #include <vector>
 #include <string>
@@ -19,8 +21,8 @@ enum class Language {
 
 struct UserProfile {
     std::string name;
-    int wins = 0;
-    double bestTimeSec = -1.0;
+    std::array<int, 5> wins = { 0, 0, 0, 0, 0 };
+    std::array<double, 5> bestTimeSec = { -1.0, -1.0, -1.0, -1.0, -1.0 };
 };
 
 struct ConfettiParticle {
@@ -31,7 +33,6 @@ struct ConfettiParticle {
     float rotation;
 };
 
-// Snapshot for Undo [Z] history stack
 struct BoardSnapshot {
     std::array<std::array<int, Board::SIZE>, Board::SIZE> grid;
     std::array<bool, Board::NUM_PIECES + 1> placedPieces;
@@ -48,8 +49,9 @@ private:
     static constexpr int TRAY_CELL_SIZE = 28;
     static constexpr int PANEL_W = 445;
 
-    // Top control buttons (positions updated dynamically based on RTL/LTR language layout)
+    // Top control buttons
     Rectangle profileButton;
+    Rectangle onlineButton;
     Rectangle langButton;
     Rectangle themeButton;
     Rectangle undoButton;
@@ -57,9 +59,11 @@ private:
     Rectangle newRollButton;
     Rectangle quitButton;
 
-    // On-screen piece manipulation buttons
+    // Second-row piece manipulation & solver buttons
     Rectangle rotateButton;
     Rectangle flipButton;
+    Rectangle hintButton;
+    Rectangle solveButton;
 
     // Theme, language & smooth font rendering
     ThemeMode currentTheme;
@@ -67,7 +71,6 @@ private:
     Font uiFont;
     bool customFontLoaded;
 
-    // Cache for BiDi-reordered strings so UTF-8 reversal runs once instead of every frame
     mutable std::unordered_map<std::string, std::string> visualTextCache;
 
     // Multi-user profile system
@@ -77,6 +80,14 @@ private:
     bool isStartupScreen;
     bool shouldExitGame;
     std::string newProfileInput;
+
+    // Multiplayer & Room Code state
+    NetworkManager netManager;
+    bool isMultiplayerModalOpen;
+    std::string joinCodeInput;
+    bool matchStarted;
+    int matchOutcome; // 0 = active/none, 1 = local player won, 2 = opponent won
+    double opponentFinalTime;
 
     // 9 distinct colors for the 9 pieces
     std::array<Color, Board::NUM_PIECES + 1> pieceColors;
@@ -89,6 +100,12 @@ private:
 
     // Undo stack
     std::vector<BoardSnapshot> undoStack;
+
+    // Bitboard Solver & status feedback state
+    Solver solver;
+    bool solvedByAutoSolver;
+    std::string solverStatusMsg;
+    float solverStatusTimer;
 
     // Timer, celebration & micro-animations
     double elapsedTime;
@@ -128,16 +145,21 @@ private:
     // Multi-user profile persistence & leaderboard sorting
     void loadProfiles();
     void saveProfiles() const;
-    void sortProfilesForLeaderboard();
     int getActiveProfileIndex() const;
     void switchProfile(int index, Board& board);
     void createOrSelectProfile(const std::string& rawName, Board& board);
-
+    void sortProfilesForLeaderboard(Difficulty diff);
+    
     // Undo history helpers
     void pushUndoSnapshot(const Board& board);
     void performUndo(Board& board);
 
-    // Coordinate scaling for resizable window support
+    // Solver helpers
+    bool applySolvedPieceToBoard(Board& board, const SolvedPiecePlacement& placement);
+    void triggerHint(Board& board);
+    void triggerAutoSolve(Board& board);
+
+    // Coordinate scaling
     Vector2 getVirtualMousePos() const;
     float getRenderScale() const;
     Vector2 getRenderOffset() const;
@@ -151,20 +173,26 @@ private:
     void resetCurrentBoardPieces(Board& board);
     void attemptPlaceHeldPiece(Board& board, Vector2 virtualMouse);
     void updateProfileModal(Board& board, Vector2 virtualMouse);
+    void updateMultiplayerModal(Board& board, Vector2 virtualMouse);
+    void startMultiplayerMatchAsHost(Board& board);
+    void syncMultiplayerState(Board& board);
 
     // Smooth font drawing helpers
     void drawTextSmooth(const std::string& text, float x, float y, float fontSize, Color color) const;
     void drawButtonCentered(Rectangle rect, const std::string& label, float fontSize, Color bgColor, Color textColor) const;
 
     // Styled rendering helpers
-    void drawStyledBlock(float x, float y, float size, Color baseColor, bool elevated, float flashAlpha = 0.0f) const;
+    void drawStyledBlock(float x, float y, float size, Color baseColor, bool elevated,
+                         float flashAlpha = 0.0f, bool isRestricted = false) const; 
     void drawHeaderAndControls(const Board& board, Vector2 virtualMouse) const;
     void drawBoardGrid(const Board& board, Vector2 shakeOffset) const;
     void drawProgressBar(const Board& board) const;
     void drawTrayPieces(const Board& board, Vector2 virtualMouse) const;
+    void drawOpponentMiniBoard() const;
     void drawHeldPieceAndGhost(const Board& board, Vector2 virtualMouse) const;
     void drawWinBanner() const;
-    void drawProfileModal(Vector2 virtualMouse) const;
+    void drawProfileModal(Vector2 virtualMouse, Difficulty currentDiff) const;
+    void drawMultiplayerModal(Vector2 virtualMouse) const;
 
 public:
     GameUI();
@@ -173,4 +201,7 @@ public:
     void update(Board& board);
     void draw(const Board& board) const;
     bool shouldClose() const { return shouldExitGame; }
+    bool shouldQuit() const { return shouldExitGame; }
+    Rectangle difficultyButton;
+    void cycleDifficulty(Board& board);
 };

@@ -21,6 +21,11 @@ private:
 
     void initPieces();
 
+
+    Difficulty currentDifficulty = Difficulty::Beginner;
+
+
+
 public:
     Board();
 
@@ -45,6 +50,9 @@ public:
     // Checks if all 29 remaining cells are filled (win condition)
     bool isSolved() const;
 
+    // Returns true if the piece is restricted from touching other restricted pieces in the current difficulty
+    bool isRestrictedPiece(int pieceId) const;
+
     // Accessors for UI / Console rendering and piece manipulation
     int getCell(int r, int c) const { return grid[r][c]; }
     Piece& getPiece(int pieceId) { return pieces[pieceId - 1]; }
@@ -53,4 +61,15 @@ public:
 
     // Prints the current board state to the console
     void printConsole() const;
+
+    // Difficulty management
+    void setDifficulty(Difficulty diff) { currentDifficulty = diff; }
+    Difficulty getDifficulty() const { return currentDifficulty; }
+
+    PlacementError checkPlacementError(int pieceId, int targetR, int targetC) const;
+
+    
 };
+
+
+    
