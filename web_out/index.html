@@ -202,21 +202,6 @@
                             <span id="lblCancelHold">בטל בחירה</span>
                         </button>
                     </div>
-
-                    <div class="action-row game-action-row">
-                        <button id="btnNewRoll" class="action-btn btn-roll" type="button">
-                            <span class="btn-ico">🎲</span>
-                            <span id="lblNewRoll">הגרלה חדשה</span>
-                        </button>
-                        <button id="btnHint" class="action-btn btn-hint" type="button">
-                            <span class="btn-ico">💡</span>
-                            <span id="lblHint">רמז</span>
-                        </button>
-                        <button id="btnSolve" class="action-btn btn-solve" type="button">
-                            <span class="btn-ico">⚡</span>
-                            <span id="lblSolve">פתור</span>
-                        </button>
-                    </div>
                 </div>
 
                 <!-- Piece Tray -->
@@ -226,6 +211,22 @@
                         <span id="lblRestrictedHint" class="restricted-legend hidden"></span>
                     </div>
                     <div id="pieceTray" class="piece-tray"></div>
+                </div>
+
+                <!-- Compact Secondary Game Actions (New Roll, Hint, Solve) beneath Pieces -->
+                <div class="action-row game-action-row secondary-action-bar">
+                    <button id="btnNewRoll" class="action-btn btn-roll secondary-btn" type="button">
+                        <span class="btn-ico">🎲</span>
+                        <span id="lblNewRoll">הגרלה חדשה</span>
+                    </button>
+                    <button id="btnHint" class="action-btn btn-hint secondary-btn" type="button">
+                        <span class="btn-ico">💡</span>
+                        <span id="lblHint">רמז</span>
+                    </button>
+                    <button id="btnSolve" class="action-btn btn-solve secondary-btn" type="button">
+                        <span class="btn-ico">⚡</span>
+                        <span id="lblSolve">פתור</span>
+                    </button>
                 </div>
             </section>
         </main>

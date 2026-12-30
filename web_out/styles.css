@@ -942,6 +942,16 @@ html[data-theme="slate"] .mini-cell.blocker {
     grid-template-columns: 1.4fr 1fr 1fr;
 }
 
+.secondary-action-bar {
+    padding: 0 2px;
+}
+
+.secondary-btn {
+    height: 36px;
+    font-size: 0.82rem;
+    opacity: 0.92;
+}
+
 .action-btn {
     display: inline-flex;
     align-items: center;
@@ -1607,7 +1617,6 @@ html[data-theme="slate"] .mp-status-box.waiting {
     .brand-group,
     .top-controls,
     .stats-bar,
-    .game-action-row,
     .action-btn kbd,
     .app-footer {
         display: none !important;
@@ -1793,6 +1802,24 @@ html[data-theme="slate"] .mp-status-box.waiting {
 
     .tray-piece-cell .piece-block {
         border-radius: 3.5px;
+    }
+
+    /* Compact, unobtrusive secondary bar (New Roll / Hint / Solve) under the pieces */
+    .secondary-action-bar {
+        display: grid;
+        grid-template-columns: 1.3fr 1fr 1fr;
+        gap: 6px;
+        padding: 0;
+        margin-top: 2px;
+    }
+
+    .secondary-action-bar .secondary-btn {
+        height: 30px;
+        font-size: 0.74rem;
+        border-radius: 8px;
+        padding: 0 6px;
+        gap: 4px;
+        opacity: 0.88;
     }
 }
 
