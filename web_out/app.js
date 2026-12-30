@@ -1553,6 +1553,7 @@ class GeniusSquareApp {
         this.sfx.ensureContext();
 
         this.tappedSamePiece = (this.heldPieceId === pieceId && !this.isDragging);
+        this.dragStartedFromBoard = false;
         this.heldPieceId = pieceId;
         this.isDragging = true;
         this.dragPointerId = e.pointerId;
@@ -1628,6 +1629,7 @@ class GeniusSquareApp {
             this.sendBoardUpdateIfConnected();
 
             this.tappedSamePiece = false;
+            this.dragStartedFromBoard = true;
             this.heldPieceId = val;
             this.isDragging = true;
             this.dragPointerId = e.pointerId;
@@ -1693,9 +1695,10 @@ class GeniusSquareApp {
         this.isDragging = false;
         this.dragPointerId = null;
 
-        // Short tap/click -> toggle off if tapping the same already-selected piece, otherwise keep selected for Tap-to-Place!
+        // Short tap/click -> if removed from board or tapping same tray piece, automatically deselect!
         if (dist < tapThreshold) {
-            if (this.tappedSamePiece) {
+            if (this.dragStartedFromBoard || this.tappedSamePiece) {
+                this.dragStartedFromBoard = false;
                 this.tappedSamePiece = false;
                 this.heldPieceId = -1;
                 this.hideFloatingPiece();
@@ -1713,10 +1716,13 @@ class GeniusSquareApp {
             return;
         }
 
+        const fromBoard = this.dragStartedFromBoard;
+        this.dragStartedFromBoard = false;
+
         // Drag release -> place at exact ghost target if over board
         if (target && target.overBoard) {
             this.attemptPlaceHeldPiece(target.r, target.c, false);
-        } else if (wasTouchDrag && dist < 48) {
+        } else if (!fromBoard && wasTouchDrag && dist < 48) {
             // Slight finger slip inside tray -> keep selected for effortless tap-to-place
             this.hideFloatingPiece();
             this.clearGhost();
