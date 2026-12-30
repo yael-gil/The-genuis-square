@@ -39,6 +39,18 @@ const I18N = {
         onlineInRoom: (code) => `חדר ${code}`,
         installApp: 'התקן אפליקציה',
         installDone: 'האפליקציה הותקנה למסך הבית!',
+        menuTitle: 'תפריט והגדרות',
+        menuSub: 'כל פעולות המשחק, השיאים והגדרות התצוגה במקום אחד',
+        menuGameSection: 'פעולות משחק',
+        menuSocialSection: 'שחקנים ותחרות',
+        menuSettingsSection: 'הגדרות תצוגה',
+        menuSwitchPlayer: 'החלף שחקן',
+        menuGlobalLb: 'שיאים משותפים',
+        menuThemeDark: 'מצב כהה',
+        menuThemeWood: 'מצב עץ',
+        menuSoundOn: 'צליל: פועל',
+        menuSoundOff: 'צליל: מושתק',
+        menuInstall: 'התקן כאפליקציה למסך הבית',
         time: 'זמן',
         wins: 'ניצחונות',
         best: 'שיא',
@@ -128,6 +140,18 @@ const I18N = {
         onlineInRoom: (code) => `Room ${code}`,
         installApp: 'Install App',
         installDone: 'App installed to your home screen!',
+        menuTitle: 'Menu & Settings',
+        menuSub: 'Game actions, leaderboard, and display preferences',
+        menuGameSection: 'Game Actions',
+        menuSocialSection: 'Players & Online',
+        menuSettingsSection: 'Preferences',
+        menuSwitchPlayer: 'Switch Player',
+        menuGlobalLb: 'Global Top',
+        menuThemeDark: 'Dark Mode',
+        menuThemeWood: 'Wood Mode',
+        menuSoundOn: 'Sound: On',
+        menuSoundOff: 'Sound: Off',
+        menuInstall: 'Install to Home Screen',
         time: 'Time',
         wins: 'Wins',
         best: 'Best',
@@ -443,6 +467,49 @@ class GeniusSquareApp {
             lblOnline: $('lblOnline'),
             btnInstallApp: $('btnInstallApp'),
             lblInstallApp: $('lblInstallApp'),
+            // Mobile HUD & Menu Modal
+            btnMobileMenu: $('btnMobileMenu'),
+            lblMobileTimer: $('lblMobileTimer'),
+            btnMobileDiff: $('btnMobileDiff'),
+            lblMobileDiff: $('lblMobileDiff'),
+            btnMobileLb: $('btnMobileLb'),
+            btnMobileOnline: $('btnMobileOnline'),
+            mobileOnlineDot: $('mobileOnlineDot'),
+            lblMobileOnline: $('lblMobileOnline'),
+            menuModal: $('menuModal'),
+            menuModalTitle: $('menuModalTitle'),
+            menuModalSub: $('menuModalSub'),
+            btnCloseMenu: $('btnCloseMenu'),
+            lblMenuPlayer: $('lblMenuPlayer'),
+            lblMenuWins: $('lblMenuWins'),
+            lblMenuBest: $('lblMenuBest'),
+            lblMenuGameSection: $('lblMenuGameSection'),
+            lblMenuSocialSection: $('lblMenuSocialSection'),
+            lblMenuSettingsSection: $('lblMenuSettingsSection'),
+            mBtnNewRoll: $('mBtnNewRoll'),
+            mLblNewRoll: $('mLblNewRoll'),
+            mBtnReset: $('mBtnReset'),
+            mLblReset: $('mLblReset'),
+            mBtnHint: $('mBtnHint'),
+            mLblHint: $('mLblHint'),
+            mBtnSolve: $('mBtnSolve'),
+            mLblSolve: $('mLblSolve'),
+            mBtnProfile: $('mBtnProfile'),
+            mLblProfile: $('mLblProfile'),
+            mBtnGlobalLb: $('mBtnGlobalLb'),
+            mLblGlobalLb: $('mLblGlobalLb'),
+            mBtnDifficulty: $('mBtnDifficulty'),
+            mLblDiff: $('mLblDiff'),
+            mBtnOnline: $('mBtnOnline'),
+            mLblOnline: $('mLblOnline'),
+            mBtnLang: $('mBtnLang'),
+            mLblLang: $('mLblLang'),
+            mBtnTheme: $('mBtnTheme'),
+            mLblTheme: $('mLblTheme'),
+            mBtnSound: $('mBtnSound'),
+            mLblSound: $('mLblSound'),
+            mBtnInstall: $('mBtnInstall'),
+            mLblInstall: $('mLblInstall'),
             btnLang: $('btnLang'),
             btnTheme: $('btnTheme'),
             btnSound: $('btnSound'),
@@ -588,16 +655,56 @@ class GeniusSquareApp {
             this.updateSoundIcon();
         });
 
+        // Mobile HUD & Menu Modal
+        this.dom.btnMobileMenu.addEventListener('click', () => {
+            this.sfx.playRotate();
+            this.openMenuModal();
+        });
+        this.dom.btnMobileDiff.addEventListener('click', () => this.cycleDifficulty());
+        this.dom.btnMobileLb.addEventListener('click', () => {
+            this.sfx.playRotate();
+            this.openProfileModal(false, 'global');
+        });
+        this.dom.btnMobileOnline.addEventListener('click', () => {
+            this.sfx.playRotate();
+            this.openMultiplayerModal();
+        });
+        this.dom.btnCloseMenu.addEventListener('click', () => this.closeMenuModal());
+        this.dom.menuModal.addEventListener('click', (e) => {
+            if (e.target === this.dom.menuModal) this.closeMenuModal();
+        });
+        this.dom.mBtnNewRoll.addEventListener('click', () => { this.closeMenuModal(); this.triggerNewRoll(); });
+        this.dom.mBtnReset.addEventListener('click', () => { this.closeMenuModal(); this.resetBoardPieces(); });
+        this.dom.mBtnHint.addEventListener('click', () => { this.closeMenuModal(); this.triggerHint(); });
+        this.dom.mBtnSolve.addEventListener('click', () => { this.closeMenuModal(); this.triggerAutoSolve(); });
+        this.dom.mBtnProfile.addEventListener('click', () => { this.closeMenuModal(); this.openProfileModal(false, 'local'); });
+        this.dom.mBtnGlobalLb.addEventListener('click', () => { this.closeMenuModal(); this.openProfileModal(false, 'global'); });
+        this.dom.mBtnDifficulty.addEventListener('click', () => { this.cycleDifficulty(); this.renderMenuModal(); });
+        this.dom.mBtnOnline.addEventListener('click', () => { this.closeMenuModal(); this.openMultiplayerModal(); });
+        this.dom.mBtnLang.addEventListener('click', () => { this.toggleLanguage(); this.renderMenuModal(); });
+        this.dom.mBtnTheme.addEventListener('click', () => { this.toggleTheme(); this.renderMenuModal(); });
+        this.dom.mBtnSound.addEventListener('click', () => {
+            this.sfx.toggleMute();
+            this.updateSoundIcon();
+            this.renderMenuModal();
+        });
+        this.dom.mBtnInstall.addEventListener('click', () => {
+            this.closeMenuModal();
+            this.dom.btnInstallApp.click();
+        });
+
         // PWA Install Prompt
         this.deferredInstallPrompt = null;
         window.addEventListener('beforeinstallprompt', (e) => {
             e.preventDefault();
             this.deferredInstallPrompt = e;
             this.dom.btnInstallApp.classList.remove('hidden');
+            this.dom.mBtnInstall.classList.remove('hidden');
         });
         window.addEventListener('appinstalled', () => {
             this.deferredInstallPrompt = null;
             this.dom.btnInstallApp.classList.add('hidden');
+            this.dom.mBtnInstall.classList.add('hidden');
             this.showToast(this.t().installDone, 'success', 3500);
         });
         this.dom.btnInstallApp.addEventListener('click', async () => {
@@ -759,6 +866,22 @@ class GeniusSquareApp {
             this.dom.lblInstallApp.textContent = tr.installApp;
         }
 
+        // Menu modal labels
+        this.dom.menuModalTitle.textContent = tr.menuTitle;
+        this.dom.menuModalSub.textContent = tr.menuSub;
+        this.dom.lblMenuGameSection.textContent = tr.menuGameSection;
+        this.dom.lblMenuSocialSection.textContent = tr.menuSocialSection;
+        this.dom.lblMenuSettingsSection.textContent = tr.menuSettingsSection;
+        this.dom.mLblNewRoll.textContent = tr.newRoll;
+        this.dom.mLblReset.textContent = tr.reset;
+        this.dom.mLblHint.textContent = tr.hint;
+        this.dom.mLblSolve.textContent = tr.solve;
+        this.dom.mLblProfile.textContent = tr.menuSwitchPlayer;
+        this.dom.mLblGlobalLb.textContent = tr.menuGlobalLb;
+        this.dom.mLblOnline.textContent = tr.online;
+        this.dom.mLblLang.textContent = isHeb ? 'English' : 'עברית';
+        this.dom.mLblInstall.textContent = tr.menuInstall;
+
         // Profile modal labels
         this.dom.profileModalTitle.textContent = tr.profileTitle;
         this.dom.profileModalSub.textContent = tr.profileSub;
@@ -793,6 +916,10 @@ class GeniusSquareApp {
         this.updateSoundIcon();
         if (this.state) {
             this.renderAll();
+        }
+        if (!this.dom.menuModal.classList.contains('hidden')) {
+            if (e.key === 'Escape') this.closeMenuModal();
+            return;
         }
         if (!this.dom.profileModal.classList.contains('hidden')) {
             this.renderProfileModal();
@@ -837,11 +964,43 @@ class GeniusSquareApp {
         this.timerLastTick = now;
 
         if (this.timerRunning && this.state && !this.state.solved && this.matchOutcome !== 2) {
-            if (this.dom.profileModal.classList.contains('hidden')) {
+            if (this.dom.profileModal.classList.contains('hidden') && this.dom.menuModal.classList.contains('hidden')) {
                 this.elapsedSec += dt;
-                this.dom.lblTimer.textContent = this.formatTime(this.elapsedSec);
+                const formatted = this.formatTime(this.elapsedSec);
+                this.dom.lblTimer.textContent = formatted;
+                this.dom.lblMobileTimer.textContent = formatted;
             }
         }
+    }
+
+    openMenuModal() {
+        this.dom.menuModal.classList.remove('hidden');
+        this.renderMenuModal();
+    }
+
+    closeMenuModal() {
+        this.dom.menuModal.classList.add('hidden');
+    }
+
+    renderMenuModal() {
+        if (!this.state) return;
+        const tr = this.t();
+        const profile = this.getActiveProfile();
+        const d = this.state.difficulty;
+        const onlineLocked = this.isOnlineMatchActive();
+
+        this.dom.lblMenuPlayer.textContent = `👤 ${profile.name.replace(/_/g, ' ')}`;
+        this.dom.lblMenuWins.textContent = tr.winsShort(profile.wins[d]);
+        this.dom.lblMenuBest.textContent = tr.bestShort(this.formatTime(profile.bestTimeSec[d]));
+
+        this.dom.mBtnDifficulty.dataset.diff = String(d);
+        this.dom.mBtnDifficulty.disabled = onlineLocked;
+        this.dom.mLblDiff.textContent = tr.diffs[d];
+        this.dom.mBtnHint.disabled = this.state.solved || onlineLocked;
+        this.dom.mBtnSolve.disabled = this.state.solved || onlineLocked;
+
+        this.dom.mBtnTheme.innerHTML = `${this.theme === 'wood' ? '🌙' : '🪵'} <span>${this.theme === 'wood' ? tr.menuThemeDark : tr.menuThemeWood}</span>`;
+        this.dom.mBtnSound.innerHTML = `${this.sfx.muted ? '🔇' : '🔊'} <span>${this.sfx.muted ? tr.menuSoundOff : tr.menuSoundOn}</span>`;
     }
 
     formatTime(sec) {
@@ -1703,6 +1862,10 @@ class GeniusSquareApp {
             return;
         }
 
+        if (!this.dom.menuModal.classList.contains('hidden')) {
+            if (e.key === 'Escape') this.closeMenuModal();
+            return;
+        }
         if (!this.dom.profileModal.classList.contains('hidden')) {
             if (e.key === 'Escape') this.closeProfileModal();
             return;
@@ -2067,23 +2230,34 @@ class GeniusSquareApp {
         this.dom.lblDifficulty.textContent = tr.diffs[diff];
         this.dom.btnDifficulty.dataset.diff = String(diff);
         this.dom.btnDifficulty.disabled = this.isOnlineMatchActive();
+        this.dom.lblMobileDiff.textContent = tr.diffs[diff];
+        this.dom.btnMobileDiff.dataset.diff = String(diff);
+        this.dom.btnMobileDiff.disabled = this.isOnlineMatchActive();
 
         this.dom.btnOnline.classList.remove('connected', 'waiting');
+        this.dom.btnMobileOnline.classList.remove('connected', 'waiting');
         if (this.netState === 'connected') {
             this.dom.btnOnline.classList.add('connected');
+            this.dom.btnMobileOnline.classList.add('connected');
             this.dom.lblOnline.textContent = tr.onlineInRoom(this.roomCode);
+            this.dom.lblMobileOnline.textContent = this.roomCode;
         } else if (this.netState === 'waiting' || this.netState === 'connecting') {
             this.dom.btnOnline.classList.add('waiting');
+            this.dom.btnMobileOnline.classList.add('waiting');
             this.dom.lblOnline.textContent = this.roomCode ? tr.onlineInRoom(this.roomCode) : tr.online;
+            this.dom.lblMobileOnline.textContent = this.roomCode || tr.online;
         } else {
             this.dom.lblOnline.textContent = tr.online;
+            this.dom.lblMobileOnline.textContent = tr.online;
         }
     }
 
     renderStats() {
         const profile = this.getActiveProfile();
         const d = this.state.difficulty;
-        this.dom.lblTimer.textContent = this.formatTime(this.elapsedSec);
+        const formatted = this.formatTime(this.elapsedSec);
+        this.dom.lblTimer.textContent = formatted;
+        this.dom.lblMobileTimer.textContent = formatted;
         this.dom.lblTimer.classList.toggle('solved', this.state.solved);
         this.dom.lblWins.textContent = String(profile.wins[d]);
         this.dom.lblBest.textContent = this.formatTime(profile.bestTimeSec[d]);

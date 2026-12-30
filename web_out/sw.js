@@ -1,7 +1,7 @@
 // web_out/sw.js
 // Lightweight offline-ready Service Worker for The Genius Square PWA
 
-const CACHE_NAME = 'genius-square-pwa-v2';
+const CACHE_NAME = 'genius-square-pwa-v3';
 
 const CORE_ASSETS = [
     './',

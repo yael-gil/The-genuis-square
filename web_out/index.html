@@ -58,6 +58,23 @@
                 </div>
             </div>
 
+            <!-- Mobile-Only Compact HUD Strip -->
+            <div class="mobile-hud">
+                <button id="btnMobileMenu" class="icon-btn mobile-menu-btn" type="button" aria-label="Menu">☰</button>
+                <div class="mobile-timer-pill">
+                    <span class="mobile-timer-ico">⏱</span>
+                    <span id="lblMobileTimer">00:00</span>
+                </div>
+                <button id="btnMobileDiff" class="pill-btn pill-diff mobile-diff-btn" type="button">
+                    <span id="lblMobileDiff">מתחילים</span>
+                </button>
+                <button id="btnMobileLb" class="icon-btn" type="button" aria-label="Leaderboard">🏆</button>
+                <button id="btnMobileOnline" class="pill-btn pill-online mobile-online-btn" type="button">
+                    <span class="online-dot" id="mobileOnlineDot"></span>
+                    <span id="lblMobileOnline">אונליין</span>
+                </button>
+            </div>
+
             <div class="top-controls">
                 <button id="btnProfile" class="pill-btn pill-surface" type="button" title="U">
                     <span class="pill-icon">👤</span>
@@ -220,6 +237,61 @@
             </span>
             <span class="footer-shortcuts" id="lblFooterHint"></span>
         </footer>
+    </div>
+
+    <!-- Mobile Game Menu & Settings Modal -->
+    <div id="menuModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="menuModalTitle">
+        <div class="modal-card menu-modal-card">
+            <div class="modal-header">
+                <div>
+                    <h2 id="menuModalTitle">תפריט והגדרות</h2>
+                    <p id="menuModalSub" class="modal-subtitle"></p>
+                </div>
+                <button id="btnCloseMenu" class="modal-close-btn" type="button" aria-label="Close">✕</button>
+            </div>
+
+            <div class="menu-stats-summary">
+                <div class="menu-stat-chip">
+                    <span id="lblMenuPlayer">Player1</span>
+                </div>
+                <div class="menu-stat-chip">
+                    <span id="lblMenuWins">ניצחונות: 0</span>
+                </div>
+                <div class="menu-stat-chip menu-stat-best">
+                    <span id="lblMenuBest">שיא: --:--</span>
+                </div>
+            </div>
+
+            <div class="menu-group">
+                <div class="menu-group-title" id="lblMenuGameSection">פעולות משחק</div>
+                <div class="menu-btn-grid">
+                    <button id="mBtnNewRoll" class="action-btn btn-roll" type="button">🎲 <span id="mLblNewRoll">הגרלה חדשה</span></button>
+                    <button id="mBtnReset" class="action-btn btn-reset" type="button">↺ <span id="mLblReset">איפוס לוח</span></button>
+                    <button id="mBtnHint" class="action-btn btn-hint" type="button">💡 <span id="mLblHint">רמז</span></button>
+                    <button id="mBtnSolve" class="action-btn btn-solve" type="button">⚡ <span id="mLblSolve">פתור אוטומטי</span></button>
+                </div>
+            </div>
+
+            <div class="menu-group">
+                <div class="menu-group-title" id="lblMenuSocialSection">שחקנים ותחרות</div>
+                <div class="menu-btn-grid">
+                    <button id="mBtnProfile" class="pill-btn pill-surface menu-full-btn" type="button">👤 <span id="mLblProfile">החלף שחקן</span></button>
+                    <button id="mBtnGlobalLb" class="pill-btn pill-surface menu-full-btn" type="button">🏆 <span id="mLblGlobalLb">שיאים משותפים</span></button>
+                    <button id="mBtnDifficulty" class="pill-btn pill-diff menu-full-btn" type="button">🎯 <span id="mLblDiff">רמת קושי</span></button>
+                    <button id="mBtnOnline" class="pill-btn pill-online menu-full-btn" type="button">🌐 <span id="mLblOnline">אונליין 1v1</span></button>
+                </div>
+            </div>
+
+            <div class="menu-group">
+                <div class="menu-group-title" id="lblMenuSettingsSection">הגדרות תצוגה</div>
+                <div class="menu-settings-row">
+                    <button id="mBtnLang" class="pill-btn pill-surface" type="button">🌐 <span id="mLblLang">English</span></button>
+                    <button id="mBtnTheme" class="pill-btn pill-surface" type="button">🌙 <span id="mLblTheme">מצב כהה</span></button>
+                    <button id="mBtnSound" class="pill-btn pill-surface" type="button">🔊 <span id="mLblSound">צליל</span></button>
+                </div>
+                <button id="mBtnInstall" class="action-btn btn-roll btn-block hidden" type="button">📲 <span id="mLblInstall">התקן כאפליקציה למסך הבית</span></button>
+            </div>
+        </div>
     </div>
 
     <!-- Profile & Leaderboard Modal -->
