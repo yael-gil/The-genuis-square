@@ -101,10 +101,10 @@
                         <span class="stat-value" id="lblWins">0</span>
                     </div>
                     <div class="stat-divider"></div>
-                    <div class="stat-item">
-                        <span class="stat-label" id="lblBestTitle">שיא</span>
+                    <button id="btnOpenGlobalLb" class="stat-item stat-item-btn" type="button" title="Global Leaderboard">
+                        <span class="stat-label" id="lblBestTitle">שיא 🏆</span>
                         <span class="stat-value stat-best" id="lblBest">--:--</span>
-                    </div>
+                    </button>
                 </div>
 
                 <!-- 6x6 Board Wrapper with Coordinates & Victory Overlay -->
@@ -234,6 +234,12 @@
                     <button id="btnModalLang" class="icon-btn" type="button">EN</button>
                     <button id="btnCloseProfile" class="modal-close-btn" type="button" aria-label="Close">✕</button>
                 </div>
+            </div>
+
+            <div class="lb-scope-tabs" role="tablist">
+                <button id="tabScopeGlobal" class="scope-tab" type="button" role="tab">🌍 שיאים משותפים</button>
+                <button id="tabScopeLocal" class="scope-tab active" type="button" role="tab">📱 שחקנים במכשיר</button>
+                <button id="btnRefreshGlobal" class="icon-btn scope-refresh hidden" type="button" title="Refresh">↻</button>
             </div>
 
             <div class="modal-diff-tabs" id="profileDiffTabs"></div>

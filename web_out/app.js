@@ -82,6 +82,12 @@ const I18N = {
         playAgain: 'הגרלה חדשה',
         profileTitle: 'טבלת שיאים ובחירת שחקן',
         profileSub: 'מדורג לפי השיא האישי המהיר ביותר בכל שלב:',
+        scopeGlobal: '🌍 שיאים משותפים',
+        scopeLocal: '📱 שחקנים במכשיר',
+        globalLoading: 'טוען טבלת שיאים משותפת מהשרת... (אם השרת מתעורר זה יכול לקחת כמה שניות)',
+        globalEmpty: 'עדיין אין שיאים בשלב זה — היי הראשונה לפתור ולהיכנס לטבלה!',
+        globalNotConfigured: 'מסד הנתונים טרם חובר לשרת (SUPABASE_URL / SUPABASE_SECRET_KEY).',
+        globalError: 'לא ניתן להתחבר לשרת השיאים כרגע — לחצי על רענון לניסיון נוסף.',
         profilePlaceholder: 'הקלידי שם שחקן חדש...',
         addPlayer: '+ הוסף שחקן',
         winsShort: (w) => `ניצחונות: ${w}`,
@@ -165,6 +171,12 @@ const I18N = {
         playAgain: 'New Roll',
         profileTitle: 'Leaderboard & Player Select',
         profileSub: 'Ranked by fastest personal best in each level:',
+        scopeGlobal: '🌍 Global Leaderboard',
+        scopeLocal: '📱 This Device',
+        globalLoading: 'Loading shared leaderboard from server... (may take a few seconds if waking up)',
+        globalEmpty: 'No scores yet for this level — be the first to solve and claim #1!',
+        globalNotConfigured: 'Cloud database not configured on server yet (SUPABASE_URL / SUPABASE_SECRET_KEY).',
+        globalError: 'Could not reach the leaderboard server right now — click refresh to retry.',
         profilePlaceholder: 'Type new player name...',
         addPlayer: '+ Add Player',
         winsShort: (w) => `Wins: ${w}`,
@@ -351,15 +363,22 @@ class GeniusSquareApp {
         // Toast
         this.toastTimer = null;
 
-        // Profiles
+        // Profiles & Global Leaderboard
         this.profiles = [];
         this.activeProfileName = 'Player1';
         this.profileModalDiff = 0;
+        this.profileModalScope = 'local'; // 'local' | 'global'
         this.isStartupProfileModal = false;
+        this.globalEntries = [];
+        this.globalStatus = 'idle'; // 'idle' | 'loading' | 'ready' | 'unconfigured' | 'error'
 
-        // Multiplayer
+        // Multiplayer & REST API Base URL
         const params = new URLSearchParams(window.location.search);
         this.relayUrl = params.get('server') || DEFAULT_RELAY_URL;
+        this.apiBaseUrl = this.relayUrl
+            .replace(/^wss:\/\//i, 'https://')
+            .replace(/^ws:\/\//i, 'http://')
+            .replace(/\/+$/, '');
         this.pendingInviteRoom = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
         this.ws = null;
         this.netRole = 'none'; // 'none' | 'host' | 'client'
@@ -432,6 +451,7 @@ class GeniusSquareApp {
             lblTimer: $('lblTimer'),
             lblWinsTitle: $('lblWinsTitle'),
             lblWins: $('lblWins'),
+            btnOpenGlobalLb: $('btnOpenGlobalLb'),
             lblBestTitle: $('lblBestTitle'),
             lblBest: $('lblBest'),
             boardFrame: $('boardFrame'),
@@ -476,6 +496,9 @@ class GeniusSquareApp {
             profileModalSub: $('profileModalSub'),
             btnModalLang: $('btnModalLang'),
             btnCloseProfile: $('btnCloseProfile'),
+            tabScopeGlobal: $('tabScopeGlobal'),
+            tabScopeLocal: $('tabScopeLocal'),
+            btnRefreshGlobal: $('btnRefreshGlobal'),
             profileDiffTabs: $('profileDiffTabs'),
             leaderboardList: $('leaderboardList'),
             newProfileForm: $('newProfileForm'),
@@ -546,7 +569,11 @@ class GeniusSquareApp {
         // Top Controls
         this.dom.btnProfile.addEventListener('click', () => {
             this.sfx.playRotate();
-            this.openProfileModal(false);
+            this.openProfileModal(false, 'local');
+        });
+        this.dom.btnOpenGlobalLb.addEventListener('click', () => {
+            this.sfx.playRotate();
+            this.openProfileModal(false, 'global');
         });
         this.dom.btnDifficulty.addEventListener('click', () => this.cycleDifficulty());
         this.dom.btnOnline.addEventListener('click', () => {
@@ -611,6 +638,19 @@ class GeniusSquareApp {
 
         // Profile Modal
         this.dom.btnCloseProfile.addEventListener('click', () => this.closeProfileModal());
+        this.dom.tabScopeGlobal.addEventListener('click', () => {
+            this.profileModalScope = 'global';
+            this.renderProfileModal();
+            this.fetchGlobalLeaderboard(this.profileModalDiff);
+        });
+        this.dom.tabScopeLocal.addEventListener('click', () => {
+            this.profileModalScope = 'local';
+            this.renderProfileModal();
+        });
+        this.dom.btnRefreshGlobal.addEventListener('click', () => {
+            this.sfx.playRotate();
+            this.fetchGlobalLeaderboard(this.profileModalDiff);
+        });
         this.dom.profileModal.addEventListener('click', (e) => {
             if (e.target === this.dom.profileModal && !this.isStartupProfileModal) {
                 this.closeProfileModal();
@@ -702,7 +742,7 @@ class GeniusSquareApp {
         this.dom.btnModalLang.textContent = isHeb ? 'EN' : 'עברית';
         this.dom.lblTimeTitle.textContent = tr.time;
         this.dom.lblWinsTitle.textContent = tr.wins;
-        this.dom.lblBestTitle.textContent = tr.best;
+        this.dom.lblBestTitle.textContent = `${tr.best} 🏆`;
         this.dom.lblRotate.textContent = tr.rotate;
         this.dom.lblFlip.textContent = tr.flip;
         this.dom.lblCancelHold.textContent = tr.cancelHold;
@@ -722,6 +762,8 @@ class GeniusSquareApp {
         // Profile modal labels
         this.dom.profileModalTitle.textContent = tr.profileTitle;
         this.dom.profileModalSub.textContent = tr.profileSub;
+        this.dom.tabScopeGlobal.textContent = tr.scopeGlobal;
+        this.dom.tabScopeLocal.textContent = tr.scopeLocal;
         this.dom.newProfileInput.placeholder = tr.profilePlaceholder;
         this.dom.btnAddProfile.textContent = tr.addPlayer;
 
@@ -911,6 +953,7 @@ class GeniusSquareApp {
         }
         this.activeProfileName = clean;
         this.saveProfiles();
+        this.registerPlayerCloud(clean);
         this.sendPlayerInfoIfConnected();
         this.sfx.playPlace();
         this.renderTopBar();
@@ -920,6 +963,7 @@ class GeniusSquareApp {
     selectProfileByName(name) {
         this.activeProfileName = name;
         this.saveProfiles();
+        this.registerPlayerCloud(name);
         this.sendPlayerInfoIfConnected();
         this.sfx.playPlace();
         this.closeProfileModal(true);
@@ -927,11 +971,73 @@ class GeniusSquareApp {
         this.renderStats();
     }
 
-    openProfileModal(isStartup = false) {
+    // --- Cloud Leaderboard & Player Tracking API ---
+    async registerPlayerCloud(rawName) {
+        const displayName = rawName.replace(/_/g, ' ').trim();
+        if (!displayName || displayName === 'Player1') return;
+        try {
+            await fetch(`${this.apiBaseUrl}/api/player`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ playerName: displayName }),
+            });
+        } catch {
+            // Silent when offline or server waking up
+        }
+    }
+
+    async submitScoreCloud(rawName, difficulty, solveTimeSec, mode) {
+        const displayName = rawName.replace(/_/g, ' ').trim();
+        if (!displayName || solveTimeSec < 1.0) return;
+        try {
+            await fetch(`${this.apiBaseUrl}/api/score`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    playerName: displayName,
+                    difficulty,
+                    solveTimeSec: Number(solveTimeSec.toFixed(2)),
+                    mode,
+                }),
+            });
+        } catch {
+            // Silent fallback: score is already saved locally
+        }
+    }
+
+    async fetchGlobalLeaderboard(diff) {
+        this.globalStatus = 'loading';
+        this.renderProfileModal();
+        try {
+            const res = await fetch(`${this.apiBaseUrl}/api/leaderboard?difficulty=${diff}&limit=50`);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            if (!data.ok) throw new Error(data.error || 'Error');
+            if (data.dbConfigured === false) {
+                this.globalEntries = [];
+                this.globalStatus = 'unconfigured';
+            } else {
+                this.globalEntries = Array.isArray(data.entries) ? data.entries : [];
+                this.globalStatus = 'ready';
+            }
+        } catch {
+            this.globalEntries = [];
+            this.globalStatus = 'error';
+        }
+        if (!this.dom.profileModal.classList.contains('hidden') && this.profileModalScope === 'global') {
+            this.renderProfileModal();
+        }
+    }
+
+    openProfileModal(isStartup = false, scope = 'local') {
         this.isStartupProfileModal = isStartup;
         this.profileModalDiff = this.state ? this.state.difficulty : 0;
+        this.profileModalScope = isStartup ? 'local' : scope;
         this.dom.profileModal.classList.remove('hidden');
         this.renderProfileModal();
+        if (this.profileModalScope === 'global') {
+            this.fetchGlobalLeaderboard(this.profileModalDiff);
+        }
         if (isStartup && this.isOnlyDefaultProfile()) {
             setTimeout(() => this.dom.newProfileInput.focus(), 80);
         }
@@ -961,6 +1067,12 @@ class GeniusSquareApp {
     renderProfileModal() {
         const tr = this.t();
         const diff = this.profileModalDiff;
+        const isGlobal = this.profileModalScope === 'global';
+
+        this.dom.tabScopeGlobal.classList.toggle('active', isGlobal);
+        this.dom.tabScopeLocal.classList.toggle('active', !isGlobal);
+        this.dom.btnRefreshGlobal.classList.toggle('hidden', !isGlobal);
+        this.dom.newProfileForm.classList.toggle('hidden', isGlobal);
 
         // Difficulty tabs
         this.dom.profileDiffTabs.innerHTML = '';
@@ -972,13 +1084,62 @@ class GeniusSquareApp {
             btn.addEventListener('click', () => {
                 this.profileModalDiff = idx;
                 this.renderProfileModal();
+                if (this.profileModalScope === 'global') {
+                    this.fetchGlobalLeaderboard(idx);
+                }
             });
             this.dom.profileDiffTabs.appendChild(btn);
         });
 
-        // Ranked leaderboard rows
-        const sorted = this.getSortedProfiles(diff);
         this.dom.leaderboardList.innerHTML = '';
+
+        if (isGlobal) {
+            if (this.globalStatus === 'loading') {
+                this.dom.leaderboardList.innerHTML = `<div class="lb-empty">${tr.globalLoading}</div>`;
+                return;
+            }
+            if (this.globalStatus === 'unconfigured') {
+                this.dom.leaderboardList.innerHTML = `<div class="lb-empty">${tr.globalNotConfigured}</div>`;
+                return;
+            }
+            if (this.globalStatus === 'error') {
+                this.dom.leaderboardList.innerHTML = `<div class="lb-empty">${tr.globalError}</div>`;
+                return;
+            }
+            if (this.globalEntries.length === 0) {
+                this.dom.leaderboardList.innerHTML = `<div class="lb-empty">${tr.globalEmpty}</div>`;
+                return;
+            }
+
+            const currentDisplay = this.activeProfileName.replace(/_/g, ' ').trim().toLowerCase();
+            this.globalEntries.forEach((entry, idx) => {
+                const isMe = String(entry.player_name || '').trim().toLowerCase() === currentDisplay;
+                const row = document.createElement('div');
+                row.className = `lb-row ${isMe ? 'active' : ''}`;
+                row.style.cursor = 'default';
+
+                const best = Number(entry.best_time_sec);
+                const rankClass = idx < 3 ? `r${idx + 1}` : '';
+                const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+
+                const left = document.createElement('div');
+                left.className = 'lb-left';
+                left.innerHTML = `<span class="lb-rank ${rankClass}">${medal}</span><span class="lb-name"></span>`;
+                left.querySelector('.lb-name').textContent = entry.player_name;
+
+                const stats = document.createElement('div');
+                stats.className = 'lb-stats';
+                stats.textContent = `${tr.winsShort(entry.wins || 0)}  |  ${tr.bestShort(this.formatTime(best))}`;
+
+                row.appendChild(left);
+                row.appendChild(stats);
+                this.dom.leaderboardList.appendChild(row);
+            });
+            return;
+        }
+
+        // Local device profiles
+        const sorted = this.getSortedProfiles(diff);
         sorted.forEach((p, idx) => {
             const row = document.createElement('div');
             row.className = `lb-row ${p.name === this.activeProfileName ? 'active' : ''}`;
@@ -1196,6 +1357,8 @@ class GeniusSquareApp {
                 profile.bestTimeSec[d] = this.elapsedSec;
             }
             this.saveProfiles();
+            const mode = (this.netState === 'connected' && this.matchStarted) ? 'online' : 'solo';
+            this.submitScoreCloud(profile.name, d, Math.max(1.0, this.elapsedSec), mode);
         }
     }
 

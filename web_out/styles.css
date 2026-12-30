@@ -443,6 +443,20 @@ html[data-theme="slate"] .status-toast.success {
     min-width: 72px;
 }
 
+.stat-item-btn {
+    background: transparent;
+    border: none;
+    color: inherit;
+    padding: 3px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+.stat-item-btn:hover {
+    background: var(--surface-hover);
+}
+
 .stat-label {
     font-size: 0.72rem;
     font-weight: 600;
@@ -1186,6 +1200,48 @@ html[data-theme="slate"] .tray-item.selected {
     display: flex;
     gap: 6px;
     flex-wrap: wrap;
+}
+
+.lb-scope-tabs {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+
+.scope-tab {
+    flex: 1;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 10px;
+    border: 1.5px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-size: 0.84rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.scope-tab.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+
+.scope-refresh {
+    height: 36px;
+    min-width: 36px;
+    flex-shrink: 0;
+}
+
+.lb-empty {
+    padding: 22px 14px;
+    text-align: center;
+    border-radius: 10px;
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-size: 0.88rem;
+    line-height: 1.5;
 }
 
 .diff-tab {
