@@ -59,3 +59,9 @@ create index if not exists idx_match_history_player
 alter table public.players enable row level security;
 alter table public.leaderboard_scores enable row level security;
 alter table public.match_history enable row level security;
+
+-- Explicit grants for service_role (backend server only; anon/authenticated stay locked out)
+grant select, insert, update, delete on table public.players to service_role;
+grant select, insert, update, delete on table public.leaderboard_scores to service_role;
+grant select, insert, update, delete on table public.match_history to service_role;
+grant usage, select on all sequences in schema public to service_role;
