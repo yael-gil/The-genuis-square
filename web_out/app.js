@@ -1548,6 +1548,7 @@ class GeniusSquareApp {
         e.preventDefault();
         this.sfx.ensureContext();
 
+        this.tappedSamePiece = (this.heldPieceId === pieceId && !this.isDragging);
         this.heldPieceId = pieceId;
         this.isDragging = true;
         this.dragPointerId = e.pointerId;
@@ -1558,12 +1559,40 @@ class GeniusSquareApp {
         this.sfx.playRotate();
         this.renderTray();
         this.renderControls();
+    }
 
-        // For mouse, show floating preview immediately; for touch, wait until finger moves
-        if (this.dragPointerType === 'mouse') {
-            this.renderFloatingPiece();
-            this.positionFloatingPiece(e.clientX, e.clientY);
+    findBestTapPlacement(pieceId, tappedR, tappedC) {
+        const piece = this.getPieceObj(pieceId);
+        const { rows, cols } = this.getPieceBounds(piece);
+
+        let tr = tappedR - Math.floor(rows / 2);
+        let tc = tappedC - Math.floor(cols / 2);
+        if (tr < 0) tr = 0;
+        if (tc < 0) tc = 0;
+        if (tr + rows > BOARD_SIZE) tr = BOARD_SIZE - rows;
+        if (tc + cols > BOARD_SIZE) tc = BOARD_SIZE - cols;
+
+        if (this.engine.checkPlacement(pieceId, tr, tc) === PlacementError.None) {
+            return { r: tr, c: tc };
         }
+
+        // Smart snap: find a valid placement where one of the piece's cells covers the exact tapped cell
+        let best = null;
+        let bestDist = Infinity;
+        for (const [dr, dc] of piece.cells) {
+            const candR = tappedR - dr;
+            const candC = tappedC - dc;
+            if (this.engine.checkPlacement(pieceId, candR, candC) === PlacementError.None) {
+                const centerR = candR + (rows - 1) * 0.5;
+                const centerC = candC + (cols - 1) * 0.5;
+                const d = Math.hypot(centerR - tappedR, centerC - tappedC);
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = { r: candR, c: candC };
+                }
+            }
+        }
+        return best || { r: tr, c: tc };
     }
 
     onBoardPointerDown(e) {
@@ -1575,23 +1604,14 @@ class GeniusSquareApp {
         const r = parseInt(cellEl.dataset.r, 10);
         const c = parseInt(cellEl.dataset.c, 10);
 
-        // Case 1: Holding a piece (tap/click-hold mode) -> place it on the board!
+        // Case 1: Holding a piece (tap/click-to-place mode) -> place directly with a single tap!
         if (this.heldPieceId !== -1 && !this.isDragging) {
             e.preventDefault();
             let target = this.ghostTarget;
             if (!target || e.pointerType === 'touch') {
-                const piece = this.getPieceObj(this.heldPieceId);
-                const { rows, cols } = this.getPieceBounds(piece);
-                let tr = r - Math.floor(rows / 2);
-                let tc = c - Math.floor(cols / 2);
-                // Smart edge clamping for effortless mobile tapping
-                if (tr < 0) tr = 0;
-                if (tc < 0) tc = 0;
-                if (tr + rows > BOARD_SIZE) tr = BOARD_SIZE - rows;
-                if (tc + cols > BOARD_SIZE) tc = BOARD_SIZE - cols;
-                target = { r: tr, c: tc };
+                target = this.findBestTapPlacement(this.heldPieceId, r, c);
             }
-            this.attemptPlaceHeldPiece(target.r, target.c);
+            this.attemptPlaceHeldPiece(target.r, target.c, true);
             return;
         }
 
@@ -1603,6 +1623,7 @@ class GeniusSquareApp {
             this.syncStateFromEngine();
             this.sendBoardUpdateIfConnected();
 
+            this.tappedSamePiece = false;
             this.heldPieceId = val;
             this.isDragging = true;
             this.dragPointerId = e.pointerId;
@@ -1612,9 +1633,11 @@ class GeniusSquareApp {
 
             this.sfx.playRotate();
             this.renderAll();
-            this.renderFloatingPiece();
-            this.positionFloatingPiece(e.clientX, e.clientY);
-            this.updateGhostAtPointer(e.clientX, e.clientY);
+            if (this.dragPointerType === 'mouse') {
+                this.renderFloatingPiece();
+                this.positionFloatingPiece(e.clientX, e.clientY);
+                this.updateGhostAtPointer(e.clientX, e.clientY);
+            }
         }
     }
 
@@ -1625,7 +1648,8 @@ class GeniusSquareApp {
         if (this.isDragging) {
             if (this.dragPointerId !== null && e.pointerId !== this.dragPointerId) return;
             const dist = Math.hypot(e.clientX - this.dragStartPos.x, e.clientY - this.dragStartPos.y);
-            if (!this.isFloatingVisible() && dist >= 8) {
+            const dragThreshold = (this.dragPointerType === 'touch') ? 18 : 8;
+            if (!this.isFloatingVisible() && dist >= dragThreshold) {
                 this.renderFloatingPiece();
             }
             if (this.isFloatingVisible()) {
@@ -1633,12 +1657,19 @@ class GeniusSquareApp {
                 this.updateGhostAtPointer(e.clientX, e.clientY);
             }
         } else if (e.pointerType === 'mouse') {
-            // Click-hold mode on desktop follows cursor smoothly
-            if (!this.isFloatingVisible()) {
-                this.renderFloatingPiece();
+            // Click-hold mode on desktop: show floating piece only when hovering over the board
+            const target = this.computeBoardTarget(e.clientX, e.clientY, false);
+            if (target && target.overBoard) {
+                if (!this.isFloatingVisible()) {
+                    this.renderFloatingPiece();
+                }
+                this.positionFloatingPiece(e.clientX, e.clientY);
+                this.updateGhostAtPointer(e.clientX, e.clientY);
+            } else {
+                this.hideFloatingPiece();
+                this.clearGhost();
+                this.ghostTarget = null;
             }
-            this.positionFloatingPiece(e.clientX, e.clientY);
-            this.updateGhostAtPointer(e.clientX, e.clientY);
         }
     }
 
@@ -1648,30 +1679,45 @@ class GeniusSquareApp {
 
         const dist = Math.hypot(e.clientX - this.dragStartPos.x, e.clientY - this.dragStartPos.y);
         const wasTouchDrag = (this.dragPointerType === 'touch');
+        const tapThreshold = wasTouchDrag ? 18 : 10;
 
         // Compute drop target BEFORE clearing isDragging so touchLiftY matches the live ghost preview 1:1
-        const target = (dist >= 10)
+        const target = (dist >= tapThreshold)
             ? this.computeBoardTarget(e.clientX, e.clientY, wasTouchDrag)
             : null;
 
         this.isDragging = false;
         this.dragPointerId = null;
 
-        // Short tap/click -> stay in Click/Tap-Hold mode so user can rotate/flip and tap board!
-        if (dist < 10) {
-            if (!wasTouchDrag) {
-                // mouse stays in hover-follow mode
-            } else {
+        // Short tap/click -> toggle off if tapping the same already-selected piece, otherwise keep selected for Tap-to-Place!
+        if (dist < tapThreshold) {
+            if (this.tappedSamePiece) {
+                this.tappedSamePiece = false;
+                this.heldPieceId = -1;
+                this.hideFloatingPiece();
+                this.clearGhost();
+                this.renderTray();
+                this.renderControls();
+                return;
+            }
+            if (wasTouchDrag) {
                 this.hideFloatingPiece();
                 this.clearGhost();
             }
+            this.renderTray();
             this.renderControls();
             return;
         }
 
-        // Drag release -> place at exact ghost target if over board, otherwise return piece cleanly
+        // Drag release -> place at exact ghost target if over board
         if (target && target.overBoard) {
-            this.attemptPlaceHeldPiece(target.r, target.c);
+            this.attemptPlaceHeldPiece(target.r, target.c, false);
+        } else if (wasTouchDrag && dist < 48) {
+            // Slight finger slip inside tray -> keep selected for effortless tap-to-place
+            this.hideFloatingPiece();
+            this.clearGhost();
+            this.renderTray();
+            this.renderControls();
         } else {
             this.heldPieceId = -1;
             this.hideFloatingPiece();
@@ -1772,7 +1818,7 @@ class GeniusSquareApp {
         }
     }
 
-    attemptPlaceHeldPiece(targetR, targetC) {
+    attemptPlaceHeldPiece(targetR, targetC, keepSelectedOnError = false) {
         if (this.heldPieceId === -1) return;
         const pid = this.heldPieceId;
         const err = this.engine.checkPlacement(pid, targetR, targetC);
@@ -1780,6 +1826,7 @@ class GeniusSquareApp {
         if (err === PlacementError.None && this.engine.placePiece(pid, targetR, targetC)) {
             this.flashPieceId = pid;
             this.heldPieceId = -1;
+            this.tappedSamePiece = false;
             this.hideFloatingPiece();
             this.clearGhost();
             this.syncStateFromEngine();
@@ -1802,9 +1849,11 @@ class GeniusSquareApp {
             this.showToast(tr.errBounds, 'warning');
         }
 
-        this.heldPieceId = -1;
-        this.hideFloatingPiece();
-        this.clearGhost();
+        if (!keepSelectedOnError) {
+            this.heldPieceId = -1;
+            this.hideFloatingPiece();
+            this.clearGhost();
+        }
         this.renderTray();
         this.renderControls();
     }
@@ -2318,6 +2367,7 @@ class GeniusSquareApp {
         this.dom.btnFlip.disabled = !hasHeld;
         this.dom.btnCancelHold.classList.toggle('hidden', !hasHeld);
         this.dom.pieceActionRow.classList.toggle('has-cancel', hasHeld);
+        this.dom.boardGrid.classList.toggle('has-selection', hasHeld);
         this.dom.btnUndo.disabled = !this.state.canUndo;
         this.dom.btnHint.disabled = solved || onlineLocked;
         this.dom.btnSolve.disabled = solved || onlineLocked;
