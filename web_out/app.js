@@ -918,8 +918,7 @@ class GeniusSquareApp {
             this.renderAll();
         }
         if (!this.dom.menuModal.classList.contains('hidden')) {
-            if (e.key === 'Escape') this.closeMenuModal();
-            return;
+            this.renderMenuModal();
         }
         if (!this.dom.profileModal.classList.contains('hidden')) {
             this.renderProfileModal();
@@ -1648,12 +1647,21 @@ class GeniusSquareApp {
         if (this.dragPointerId !== null && e.pointerId !== this.dragPointerId) return;
 
         const dist = Math.hypot(e.clientX - this.dragStartPos.x, e.clientY - this.dragStartPos.y);
+        const wasTouchDrag = (this.dragPointerType === 'touch');
+
+        // Compute drop target BEFORE clearing isDragging so touchLiftY matches the live ghost preview 1:1
+        const target = (dist >= 10)
+            ? this.computeBoardTarget(e.clientX, e.clientY, wasTouchDrag)
+            : null;
+
         this.isDragging = false;
         this.dragPointerId = null;
 
         // Short tap/click -> stay in Click/Tap-Hold mode so user can rotate/flip and tap board!
         if (dist < 10) {
-            if (this.dragPointerType !== 'mouse') {
+            if (!wasTouchDrag) {
+                // mouse stays in hover-follow mode
+            } else {
                 this.hideFloatingPiece();
                 this.clearGhost();
             }
@@ -1661,8 +1669,7 @@ class GeniusSquareApp {
             return;
         }
 
-        // Drag release -> attempt placement if over board, otherwise return piece cleanly
-        const target = this.computeBoardTarget(e.clientX, e.clientY);
+        // Drag release -> place at exact ghost target if over board, otherwise return piece cleanly
         if (target && target.overBoard) {
             this.attemptPlaceHeldPiece(target.r, target.c);
         } else {
@@ -1683,24 +1690,27 @@ class GeniusSquareApp {
         }
     }
 
-    computeBoardTarget(clientX, clientY) {
+    computeBoardTarget(clientX, clientY, forceTouchLift = null) {
         if (this.heldPieceId === -1) return null;
         const piece = this.getPieceObj(this.heldPieceId);
         const { rows, cols } = this.getPieceBounds(piece);
         const gridRect = this.dom.boardGrid.getBoundingClientRect();
-        const cellSize = this.getCellSizePx();
+        const firstCellRect = this.boardCells[0][0].cell.getBoundingClientRect();
+        const cellSize = firstCellRect.width || 60;
 
         // Lift piece slightly above finger on touch drag so user sees where it lands
-        const touchLiftY = (this.dragPointerType === 'touch' && this.isDragging) ? Math.max(46, cellSize * 0.9) : 0;
+        const useTouchLift = (forceTouchLift !== null)
+            ? forceTouchLift
+            : (this.dragPointerType === 'touch' && this.isDragging);
+        const touchLiftY = useTouchLift ? Math.max(46, cellSize * 0.9) : 0;
         const effX = clientX;
         const effY = clientY - touchLiftY;
 
-        const pad = 6; // matches .board-grid padding
         const topLeftX = effX - (cols * cellSize) * 0.5;
         const topLeftY = effY - (rows * cellSize) * 0.5;
 
-        const targetC = Math.round((topLeftX - (gridRect.left + pad)) / cellSize);
-        const targetR = Math.round((topLeftY - (gridRect.top + pad)) / cellSize);
+        const targetC = Math.round((topLeftX - firstCellRect.left) / cellSize);
+        const targetR = Math.round((topLeftY - firstCellRect.top) / cellSize);
 
         const margin = cellSize * 0.85;
         const overBoard = (
@@ -1863,8 +1873,7 @@ class GeniusSquareApp {
         }
 
         if (!this.dom.menuModal.classList.contains('hidden')) {
-            if (e.key === 'Escape') this.closeMenuModal();
-            return;
+            this.renderMenuModal();
         }
         if (!this.dom.profileModal.classList.contains('hidden')) {
             if (e.key === 'Escape') this.closeProfileModal();
