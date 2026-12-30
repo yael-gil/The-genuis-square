@@ -310,6 +310,14 @@ button, input, select {
     background: #15803d;
 }
 
+.pill-install {
+    background: linear-gradient(135deg, #0f766e, #0d9488);
+    color: #fff;
+}
+.pill-install:hover:not(:disabled) {
+    filter: brightness(1.08);
+}
+
 .online-dot {
     width: 8px;
     height: 8px;

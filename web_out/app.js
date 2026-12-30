@@ -37,6 +37,8 @@ const I18N = {
         loadingSub: 'טוען מנוע C++ WebAssembly...',
         online: 'אונליין',
         onlineInRoom: (code) => `חדר ${code}`,
+        installApp: 'התקן אפליקציה',
+        installDone: 'האפליקציה הותקנה למסך הבית!',
         time: 'זמן',
         wins: 'ניצחונות',
         best: 'שיא',
@@ -118,6 +120,8 @@ const I18N = {
         loadingSub: 'Loading C++ WebAssembly Engine...',
         online: 'Online',
         onlineInRoom: (code) => `Room ${code}`,
+        installApp: 'Install App',
+        installDone: 'App installed to your home screen!',
         time: 'Time',
         wins: 'Wins',
         best: 'Best',
@@ -418,6 +422,8 @@ class GeniusSquareApp {
             btnOnline: $('btnOnline'),
             onlineDot: $('onlineDot'),
             lblOnline: $('lblOnline'),
+            btnInstallApp: $('btnInstallApp'),
+            lblInstallApp: $('lblInstallApp'),
             btnLang: $('btnLang'),
             btnTheme: $('btnTheme'),
             btnSound: $('btnSound'),
@@ -555,6 +561,28 @@ class GeniusSquareApp {
             this.updateSoundIcon();
         });
 
+        // PWA Install Prompt
+        this.deferredInstallPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            this.deferredInstallPrompt = e;
+            this.dom.btnInstallApp.classList.remove('hidden');
+        });
+        window.addEventListener('appinstalled', () => {
+            this.deferredInstallPrompt = null;
+            this.dom.btnInstallApp.classList.add('hidden');
+            this.showToast(this.t().installDone, 'success', 3500);
+        });
+        this.dom.btnInstallApp.addEventListener('click', async () => {
+            if (!this.deferredInstallPrompt) return;
+            this.deferredInstallPrompt.prompt();
+            try {
+                await this.deferredInstallPrompt.userChoice;
+            } catch {}
+            this.deferredInstallPrompt = null;
+            this.dom.btnInstallApp.classList.add('hidden');
+        });
+
         // Game Action Buttons
         this.dom.btnRotate.addEventListener('click', () => this.rotateHeldPiece());
         this.dom.btnFlip.addEventListener('click', () => this.flipHeldPiece());
@@ -687,6 +715,9 @@ class GeniusSquareApp {
         this.dom.lblRestrictedHint.textContent = tr.restrictedLegend;
         this.dom.lblEngineBadge.textContent = tr.engineBadge;
         this.dom.lblFooterHint.textContent = tr.footerHint;
+        if (this.dom.lblInstallApp) {
+            this.dom.lblInstallApp.textContent = tr.installApp;
+        }
 
         // Profile modal labels
         this.dom.profileModalTitle.textContent = tr.profileTitle;
@@ -2109,6 +2140,15 @@ async function boot() {
             sub.textContent = 'שגיאה בטעינת מנוע WebAssembly — נסי לרענן את הדף.';
         }
     }
+}
+
+// Register PWA Service Worker
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch((err) => {
+            console.warn('SW registration skipped:', err);
+        });
+    });
 }
 
 boot();

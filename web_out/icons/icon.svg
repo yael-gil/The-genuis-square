@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7c563b"/>
+      <stop offset="100%" stop-color="#533825"/>
+    </linearGradient>
+    <radialGradient id="peg" cx="35%" cy="32%" r="65%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="45%" stop-color="#fcf6eb"/>
+      <stop offset="100%" stop-color="#ba966c"/>
+    </radialGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <rect x="14" y="14" width="100" height="100" rx="16" fill="#9c7854"/>
+  <!-- 3x3 iconic puzzle grid -->
+  <rect x="22" y="22" width="25" height="25" rx="6" fill="#2563eb"/>
+  <rect x="51.5" y="22" width="25" height="25" rx="6" fill="#ea580c"/>
+  <rect x="81" y="22" width="25" height="25" rx="6" fill="#ea580c"/>
+  <rect x="22" y="51.5" width="25" height="25" rx="6" fill="#16a34a"/>
+  <circle cx="64" cy="64" r="11" fill="url(#peg)" stroke="#946c44" stroke-width="2"/>
+  <rect x="81" y="51.5" width="25" height="25" rx="6" fill="#eab308"/>
+  <rect x="22" y="81" width="25" height="25" rx="6" fill="#16a34a"/>
+  <rect x="51.5" y="81" width="25" height="25" rx="6" fill="#db2777"/>
+  <circle cx="93.5" cy="93.5" r="11" fill="url(#peg)" stroke="#946c44" stroke-width="2"/>
+</svg>
