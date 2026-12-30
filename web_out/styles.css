@@ -935,14 +935,11 @@ html[data-theme="slate"] .mini-cell.blocker {
 }
 
 .piece-action-row {
-    grid-template-columns: repeat(3, 1fr);
-}
-.piece-action-row.has-cancel {
     grid-template-columns: repeat(4, 1fr);
 }
 
 .game-action-row {
-    grid-template-columns: 1.35fr 1fr 1fr 1fr;
+    grid-template-columns: 1.4fr 1fr 1fr;
 }
 
 .action-btn {
@@ -1809,5 +1806,15 @@ html[data-theme="slate"] .mp-status-box.waiting {
     .mobile-timer-pill {
         padding: 0 7px;
         font-size: 0.82rem;
+    }
+
+    .piece-action-row {
+        gap: 5px;
+    }
+
+    .piece-action-row .action-btn {
+        font-size: 0.74rem;
+        gap: 3px;
+        padding: 0 4px;
     }
 }

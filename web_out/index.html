@@ -187,14 +187,19 @@
                             <span id="lblFlip">היפוך</span>
                             <kbd>F</kbd>
                         </button>
-                        <button id="btnCancelHold" class="action-btn btn-cancel hidden" type="button">
-                            <span class="btn-ico">✕</span>
-                            <span id="lblCancelHold">בטל בחירה</span>
-                        </button>
                         <button id="btnUndo" class="action-btn btn-undo" type="button" disabled>
                             <span class="btn-ico">↶</span>
                             <span id="lblUndo">בטל</span>
                             <kbd>Z</kbd>
+                        </button>
+                        <button id="btnClearBoard" class="action-btn btn-reset" type="button" disabled>
+                            <span class="btn-ico">🧹</span>
+                            <span id="lblClearBoard">נקה לוח</span>
+                            <kbd>C</kbd>
+                        </button>
+                        <button id="btnCancelHold" class="action-btn btn-cancel hidden" type="button">
+                            <span class="btn-ico">✕</span>
+                            <span id="lblCancelHold">בטל בחירה</span>
                         </button>
                     </div>
 
@@ -202,10 +207,6 @@
                         <button id="btnNewRoll" class="action-btn btn-roll" type="button">
                             <span class="btn-ico">🎲</span>
                             <span id="lblNewRoll">הגרלה חדשה</span>
-                        </button>
-                        <button id="btnReset" class="action-btn btn-reset" type="button">
-                            <span class="btn-ico">↺</span>
-                            <span id="lblReset">איפוס</span>
                         </button>
                         <button id="btnHint" class="action-btn btn-hint" type="button">
                             <span class="btn-ico">💡</span>
@@ -266,7 +267,7 @@
                 <div class="menu-group-title" id="lblMenuGameSection">פעולות משחק</div>
                 <div class="menu-btn-grid">
                     <button id="mBtnNewRoll" class="action-btn btn-roll" type="button">🎲 <span id="mLblNewRoll">הגרלה חדשה</span></button>
-                    <button id="mBtnReset" class="action-btn btn-reset" type="button">↺ <span id="mLblReset">איפוס לוח</span></button>
+                    <button id="mBtnReset" class="action-btn btn-reset" type="button">🧹 <span id="mLblReset">נקה לוח</span></button>
                     <button id="mBtnHint" class="action-btn btn-hint" type="button">💡 <span id="mLblHint">רמז</span></button>
                     <button id="mBtnSolve" class="action-btn btn-solve" type="button">⚡ <span id="mLblSolve">פתור אוטומטי</span></button>
                 </div>

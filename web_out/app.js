@@ -59,7 +59,7 @@ const I18N = {
         cancelHold: 'בטל בחירה',
         undo: 'בטל',
         newRoll: 'הגרלה חדשה',
-        reset: 'איפוס',
+        reset: 'נקה לוח',
         hint: 'רמז',
         solve: 'פתור',
         trayTitle: (left) => `חלקי הפאזל (נותרו ${left} מתוך 9)`,
@@ -160,7 +160,7 @@ const I18N = {
         cancelHold: 'Cancel',
         undo: 'Undo',
         newRoll: 'New Roll',
-        reset: 'Reset',
+        reset: 'Clear Board',
         hint: 'Hint',
         solve: 'Solve',
         trayTitle: (left) => `Puzzle Pieces (${left} / 9 left)`,
@@ -546,8 +546,8 @@ class GeniusSquareApp {
             lblUndo: $('lblUndo'),
             btnNewRoll: $('btnNewRoll'),
             lblNewRoll: $('lblNewRoll'),
-            btnReset: $('btnReset'),
-            lblReset: $('lblReset'),
+            btnClearBoard: $('btnClearBoard'),
+            lblClearBoard: $('lblClearBoard'),
             btnHint: $('btnHint'),
             lblHint: $('lblHint'),
             btnSolve: $('btnSolve'),
@@ -724,7 +724,7 @@ class GeniusSquareApp {
         this.dom.btnUndo.addEventListener('click', () => this.performUndo());
         this.dom.btnNewRoll.addEventListener('click', () => this.triggerNewRoll());
         this.dom.btnWinPlayAgain.addEventListener('click', () => this.triggerNewRoll());
-        this.dom.btnReset.addEventListener('click', () => this.resetBoardPieces());
+        this.dom.btnClearBoard.addEventListener('click', () => this.resetBoardPieces());
         this.dom.btnHint.addEventListener('click', () => this.triggerHint());
         this.dom.btnSolve.addEventListener('click', () => this.triggerAutoSolve());
 
@@ -856,7 +856,7 @@ class GeniusSquareApp {
         this.dom.lblUndo.textContent = tr.undo;
         this.dom.lblNewRoll.textContent = tr.newRoll;
         this.dom.btnWinPlayAgain.textContent = tr.playAgain;
-        this.dom.lblReset.textContent = tr.reset;
+        this.dom.lblClearBoard.textContent = tr.reset;
         this.dom.lblHint.textContent = tr.hint;
         this.dom.lblSolve.textContent = tr.solve;
         this.dom.lblRestrictedHint.textContent = tr.restrictedLegend;
@@ -995,6 +995,7 @@ class GeniusSquareApp {
         this.dom.mBtnDifficulty.dataset.diff = String(d);
         this.dom.mBtnDifficulty.disabled = onlineLocked;
         this.dom.mLblDiff.textContent = tr.diffs[d];
+        this.dom.mBtnReset.disabled = this.state.filledCells === 0;
         this.dom.mBtnHint.disabled = this.state.solved || onlineLocked;
         this.dom.mBtnSolve.disabled = this.state.solved || onlineLocked;
 
@@ -1368,9 +1369,12 @@ class GeniusSquareApp {
     }
 
     resetBoardPieces() {
+        if (this.state.filledCells === 0 && this.heldPieceId === -1) return;
         this.engine.clearPieces();
         this.heldPieceId = -1;
+        this.tappedSamePiece = false;
         this.hideFloatingPiece();
+        this.clearGhost();
         this.solvedByAutoSolver = false;
         this.winHandled = false;
         this.confetti.clear();
@@ -2360,13 +2364,15 @@ class GeniusSquareApp {
 
     renderControls() {
         const hasHeld = this.heldPieceId !== -1;
+        const hasPlaced = this.state.filledCells > 0;
         const onlineLocked = this.isOnlineMatchActive();
         const solved = this.state.solved;
 
         this.dom.btnRotate.disabled = !hasHeld;
         this.dom.btnFlip.disabled = !hasHeld;
         this.dom.btnCancelHold.classList.toggle('hidden', !hasHeld);
-        this.dom.pieceActionRow.classList.toggle('has-cancel', hasHeld);
+        this.dom.btnClearBoard.classList.toggle('hidden', hasHeld);
+        this.dom.btnClearBoard.disabled = !hasPlaced;
         this.dom.boardGrid.classList.toggle('has-selection', hasHeld);
         this.dom.btnUndo.disabled = !this.state.canUndo;
         this.dom.btnHint.disabled = solved || onlineLocked;
